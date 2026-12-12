@@ -8,3 +8,4 @@ vendor/models/
 vendor/piper/*.onnx
 private/
 .claude/
+site/
