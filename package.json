@@ -1,6 +1,6 @@
 {
   "name": "nexa",
-  "version": "3.8.0",
+  "version": "3.8.1",
   "description": "Nexa — navigateur web personnel",
   "main": "bootstrap.js",
   "scripts": {
@@ -45,6 +45,7 @@
       "vpn.js",
       "shield.js",
       "platform.js",
+      "default-browser.js",
       "preload-actions.js",
       "preload-store.js",
       "voice.ps1",
@@ -135,7 +136,44 @@
       ],
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Nexa écoute « Hey Nexa » et tes commandes vocales. Le son reste sur ton Mac."
-      }
+      },
+      "protocols": [
+        {
+          "name": "Adresse web",
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "role": "Viewer"
+        }
+      ],
+      "fileAssociations": [
+        {
+          "ext": [
+            "html",
+            "htm",
+            "xhtml",
+            "shtml"
+          ],
+          "name": "Page web",
+          "role": "Viewer"
+        },
+        {
+          "ext": [
+            "pdf"
+          ],
+          "name": "Document PDF",
+          "role": "Viewer"
+        },
+        {
+          "ext": [
+            "svg",
+            "webp"
+          ],
+          "name": "Image",
+          "role": "Viewer"
+        }
+      ]
     },
     "dmg": {
       "title": "Nexa"
@@ -153,8 +191,9 @@
         "entry": {
           "Name": "Nexa",
           "Comment": "Navigateur web",
-          "MimeType": "text/html;x-scheme-handler/http;x-scheme-handler/https;",
-          "StartupWMClass": "Nexa"
+          "MimeType": "text/html;application/xhtml+xml;application/pdf;image/svg+xml;x-scheme-handler/http;x-scheme-handler/https;",
+          "StartupWMClass": "Nexa",
+          "Categories": "Network;WebBrowser;"
         }
       },
       "extraResources": [

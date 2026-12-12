@@ -367,6 +367,7 @@ function openCustom() {
   renderWallChoices();
   renderSandOpts();
   loadPrefs();
+  renderDefault();
   $('#w-dim').value = wallCfg.dim; $('#w-blur').value = wallCfg.blur;
   $('#w-mono').checked = !!wallCfg.mono; $('#w-motion').checked = wallCfg.motion !== false;
   $('#city').value = wx?.city || '';
@@ -568,6 +569,25 @@ $('#disk-clean').onclick = async (e) => {
   renderDisk(after);
   if (before && after) $('#disk-msg').textContent = `${mo(Math.max(0, before.totalMB - after.totalMB))} libérés.`;
 };
+
+// ───── Navigateur par défaut ─────
+async function renderDefault() {
+  const d = await nexa.call('default-browser-get').catch(() => null);
+  if (!d) return;
+  $('#def-val').textContent = d.isDefault ? 'Nexa est ton navigateur par défaut' : 'Nexa n’est pas ton navigateur par défaut';
+  $('#def-set').hidden = d.isDefault;
+}
+$('#def-set').onclick = async () => {
+  sfx('tap');
+  $('#def-set').disabled = true;
+  const r = await nexa.call('default-browser-set').catch(() => null);
+  $('#def-set').disabled = false;
+  if (r?.msg) $('#def-msg').textContent = r.msg;
+  setTimeout(renderDefault, 1500);
+};
+// revenir des Paramètres du système : on revérifie
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#custom').hidden) renderDefault(); });
+window.addEventListener('focus', () => { if (!$('#custom').hidden) renderDefault(); });
 
 for (const [id, key] of [['#p-https', 'httpsFirst'], ['#p-clean', 'cleanLinks'], ['#p-safe', 'safeBrowsing'], ['#p-dns', 'secureDns']]) {
   $(id).onchange = (e) => { sfx('tick'); prefsSet({ [key]: e.target.checked }); };

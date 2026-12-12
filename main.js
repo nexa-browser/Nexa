@@ -5,6 +5,7 @@ const {
   dialog, shell, clipboard, net, Notification, nativeImage, nativeTheme, screen, systemPreferences,
 } = require('electron');
 const plat = require('./platform');
+const defBrowser = require('./default-browser');
 const path = require('path');
 const ai = require('./ai');
 const vpnMod = require('./vpn');
@@ -424,6 +425,11 @@ const nexaVersion = () => global.nexaBoot?.version || app.getVersion();
 function sfx(name) { if (settings.data.sounds !== false && win && !win.isDestroyed()) win.webContents.send('sfx', name); }
 
 // ─────────────────────────── Onglets ───────────────────────────
+function focusAddress() {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.focus();                       // le clavier quitte la page de l'onglet…
+  win.webContents.send('focus-address');         // …et va dans la barre d'adresse, texte sélectionné
+}
 const activeTab = () => tabs.get(activeId);
 
 // Un onglet peut exister sans page chargée (« en veille ») : il ne consomme alors
@@ -444,7 +450,11 @@ function createTab(url = HOME_URL, opts = {}) {
   if (!opts.lazy && !opts.silent) sfx(opts.background ? 'pop' : 'open');
   if (!opts.background && !opts.lazy) activateTab(tab.id);
   else pushState();
-  if (!opts.background && isHome(url)) win.webContents.send('focus-address');
+  if (!opts.background && isHome(url)) {
+    // nouvel onglet : on peut taper tout de suite (le clavier va à la barre, pas à la page)
+    focusAddress();
+    setTimeout(() => { if (activeId === tab.id && isHome(tab.url)) focusAddress(); }, 120);
+  }
   return tab;
 }
 
@@ -933,7 +943,7 @@ function handleShortcut(input, tab) {
         case 't': return createTab();
         case 'n': return createWindow();
         case 'w': return closeTab(activeId);
-        case 'l': return win.webContents.send('focus-address');
+        case 'l': return focusAddress();
         case 'r': return wc()?.reload();
         case 'd': return toggleBookmark();
         case 'h': return createTab('nexa://history/');
@@ -948,11 +958,11 @@ function handleShortcut(input, tab) {
       if (K === 'ArrowLeft') return wc()?.navigationHistory.goBack();
       if (K === 'ArrowRight') return wc()?.navigationHistory.goForward();
       if (K === 'Home') return navigate(HOME_URL);
-      if (K === 'd') return win.webContents.send('focus-address');
+      if (K === 'd') return focusAddress();
     }
     if (!ctrl && !alt) {
       if (K === 'F5') return wc()?.reload();
-      if (K === 'F6') return win.webContents.send('focus-address');
+      if (K === 'F6') return focusAddress();
       if (K === 'F11') { win.setFullScreen(!win.isFullScreen()); return true; }
       if (K === 'F12') return wc()?.toggleDevTools();
       if (K === 'Escape' && findOpen) return closeFind();
@@ -1426,6 +1436,8 @@ function setupIpc() {
       }
       case 'sounds': return soundCfg();
       case 'prefs-get': return isPrivate ? null : prefsGet();
+      case 'default-browser-get': return isPrivate ? null : { isDefault: await defBrowser.isDefault(), os: process.platform, packaged: app.isPackaged };
+      case 'default-browser-set': return isPrivate ? null : defBrowser.makeDefault(settings);
       case 'prefs-set': return isPrivate ? null : prefsSet(arg);
       case 'storage-info': return isPrivate ? null : storageInfo();
       case 'shield-info': return { lists: shield.listCount, trackersTotal: settings.data.trackersTotal || 0, blockedTotal: settings.data.blockedTotal || 0 };
@@ -1555,7 +1567,7 @@ function createWindow(opts = {}) {
       const restore = (settings.data.lastSession || [])
         .map((x) => (typeof x === 'string' ? { url: x } : x))
         .filter((x) => x && typeof x.url === 'string');
-      const startUrls = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => /^https?:\/\//i.test(a));
+      const startUrls = [...defBrowser.targetsFromArgv(process.argv.slice(app.isPackaged ? 1 : 2)), ...pendingOpen.splice(0)];
       const lastIdx = Math.min(settings.data.lastActiveIndex ?? restore.length - 1, restore.length - 1);
       // Restauration paresseuse : seul l'onglet actif est réellement chargé
       restore.forEach((x, i) => createTab(x.url, { lazy: i !== lastIdx, background: i !== lastIdx, title: x.title, favicon: x.favicon, silent: true }));
@@ -1564,6 +1576,8 @@ function createWindow(opts = {}) {
       else if (activeId == null) activateTab(order[order.length - 1]);
     });
     pushDownloads();
+    // inscrit Nexa dans la liste des navigateurs du système (version installée, une fois par emplacement)
+    setTimeout(() => defBrowser.register(settings).catch(() => {}), 8000);
   });
 
   bw.on('close', () => {
@@ -2968,15 +2982,22 @@ process.on('unhandledRejection', (e) => {
   if (!String(e?.message || e).includes('Script failed to execute')) console.error(e);
 });
 
+const pendingOpen = [];   // liens reçus avant l'ouverture de la fenêtre
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', (_e, argv) => {
-    if (!win) return;
+  // Lien ou fichier ouvert depuis une autre application alors que Nexa tourne déjà
+  const openExternalTargets = (urls) => {
+    if (!urls.length) return;
+    if (!win || win.isDestroyed()) { pendingOpen.push(...urls); return; }
     if (win.isMinimized()) win.restore();
-    win.focus();
-    argv.filter((a) => /^https?:\/\//i.test(a)).forEach((u) => createTab(u));
-  });
+    win.show(); win.focus();
+    urls.forEach((u) => createTab(u));
+  };
+  app.on('second-instance', (_e, argv) => openExternalTargets(defBrowser.targetsFromArgv(argv.slice(1))));
+  // macOS : liens et fichiers arrivent par événements (parfois avant que Nexa soit prêt)
+  app.on('open-url', (e, url) => { e.preventDefault(); if (app.isReady() && win) openExternalTargets([url]); else pendingOpen.push(url); });
+  app.on('open-file', (e, file) => { e.preventDefault(); const u = defBrowser.targetsFromArgv([file]); if (app.isReady() && win) openExternalTargets(u); else pendingOpen.push(...u); });
 
   app.whenReady().then(async () => {
     freshProfile = !fs.existsSync(path.join(app.getPath('userData'), 'settings.json'));
