@@ -417,8 +417,8 @@ $('#oses').innerHTML = BUILDS.map((b) => `
     <h3>${b.name}</h3>
     <p class="spec">${b.spec}</p>
     <ol>${b.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
-    <a class="btn ${b.id === mine ? 'main' : 'ghost'}" ${b.ready ? `href="${b.file}" download` : 'aria-disabled="true"'}>${b.ready ? b.label : 'Bientôt disponible'}</a>
-    ${b.alt && b.ready ? `<a class="alt" href="${b.alt.file}" download>${b.alt.label}</a>` : ''}
+    <a class="btn ${b.id === mine ? 'main' : 'ghost'}" ${b.ready ? `href="${b.file}"` : 'aria-disabled="true"'}>${b.ready ? b.label : 'Bientôt disponible'}</a>
+    ${b.alt && b.ready ? `<a class="alt" href="${b.alt.file}">${b.alt.label}</a>` : ''}
   </article>`).join('');
 const me = BUILDS.find((b) => b.id === mine);
 $('#hero-dl span').textContent = me.ready ? `Télécharger pour ${me.name}` : 'Télécharger Nexa';
