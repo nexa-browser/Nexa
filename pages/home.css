@@ -26,6 +26,13 @@
 .s-ico { width: 20px; height: 20px; fill: none; stroke: var(--text-3); stroke-width: 1.8; stroke-linecap: round; flex: none; }
 .search input { flex: 1; height: 100%; background: none; border: 0; outline: 0; color: var(--text); font-size: 16px; letter-spacing: -.01em; }
 .search input::placeholder { color: var(--text-3); }
+.lens { flex: none; width: 38px; height: 38px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 19px; background: none; cursor: pointer; transition: background .18s; }
+.lens svg { width: 21px; height: 21px; fill: none; stroke: var(--text-2, var(--text-3)); stroke-width: 1.8; stroke-linecap: round; transition: transform .25s cubic-bezier(.3, 1.5, .5, 1), stroke .18s; }
+.lens:hover { background: var(--card-2); }
+.lens:hover svg { stroke: var(--text); transform: scale(1.1); }
+.lens:active svg { transform: scale(.92); }
+.search.drop { background: var(--card-2); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .35), 0 0 0 6px rgba(255, 255, 255, .05), 0 12px 40px rgba(0, 0, 0, .4); }
+.search.drop .lens svg { stroke: var(--text); transform: scale(1.15); }
 kbd { font: 500 11px var(--sans); color: var(--text-3); padding: 5px 10px; border-radius: 10px; background: var(--card-2); }
 
 /* ───────── Privé ───────── */
@@ -245,6 +252,7 @@ body.has-wall .stats { color: var(--text-2); }
   .custom-btn { background: rgba(255, 255, 255, .8); }
 
   .search:focus-within { box-shadow: inset 0 0 0 1px var(--line-2), 0 0 0 5px rgba(0, 0, 0, .03), 0 12px 40px rgba(0, 0, 0, .08); }
+  .search.drop { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .35), 0 0 0 6px rgba(0, 0, 0, .05), 0 12px 40px rgba(0, 0, 0, .08); }
   .tile .rm:hover { background: #fbe9e9; color: #a33a3a; }
   .fact p, .otd p { color: #2e2e32; }
   .wall { background: #e8e8eb; }

@@ -1,6 +1,6 @@
 {
   "name": "nexa",
-  "version": "3.9.2",
+  "version": "3.10.0",
   "description": "Nexa — navigateur web personnel",
   "main": "bootstrap.js",
   "scripts": {

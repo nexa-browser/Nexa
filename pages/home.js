@@ -87,6 +87,32 @@ $('#search').addEventListener('submit', (e) => {
 });
 $('#q').addEventListener('focus', () => nexa.call('preconnect', SEARCH), { once: true });
 
+// ───────── Recherche par image (bouton, glisser-déposer, coller) ─────────
+const imgOf = (dt) => [...(dt?.files || [])].find((f) => f.type.startsWith('image/'))
+  || [...(dt?.items || [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).find(Boolean);
+const sendImg = async (f) => f && nexa.call('image-search-data', { buf: await f.arrayBuffer(), type: f.type });
+$('#lens').onclick = () => nexa.call('image-search');
+$('#q').addEventListener('paste', (e) => {
+  const f = imgOf(e.clipboardData);
+  if (f && !e.clipboardData.getData('text/plain').trim()) { e.preventDefault(); sendImg(f); }
+});
+{
+  const box = $('#search'), q = $('#q'), ph = q.placeholder;
+  const off = () => { box.classList.remove('drop'); q.placeholder = ph; };
+  // une image lâchée n'importe où sur l'accueil est recherchée (au lieu d'ouvrir le fichier)
+  document.addEventListener('dragover', (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault();
+    box.classList.add('drop'); q.placeholder = "Lâche l'image pour la rechercher sur le web";
+  });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) off(); });
+  document.addEventListener('drop', (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault(); off();
+    sendImg(imgOf(e.dataTransfer));
+  });
+}
+
 // ───────── Icônes de sites ─────────
 function iconFor(url, title, fav) {
   const letter = esc((title || host(url) || '?').trim()[0]?.toUpperCase() || '?');

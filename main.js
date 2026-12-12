@@ -2,7 +2,7 @@
 // Nexa — navigateur personnel (processus principal Electron)
 const {
   app, BrowserWindow, WebContentsView, session, ipcMain, protocol, Menu,
-  dialog, shell, clipboard, net, Notification, nativeImage, nativeTheme, screen, systemPreferences,
+  dialog, shell, clipboard, ClipboardItem, net, Notification, nativeImage, nativeTheme, screen, systemPreferences,
 } = require('electron');
 const plat = require('./platform');
 const defBrowser = require('./default-browser');
@@ -498,6 +498,8 @@ function mountTab(tab) {
   if (tab.navEntries?.length) {
     tab.wc.navigationHistory.restore({ entries: tab.navEntries, index: tab.navIndex }).catch(() => {});
     tab.navEntries = null;
+  } else if (tab.lensImg) {
+    lensPost(tab.wc, tab.lensImg);
   } else {
     tab.wc.loadURL(guardUrl(tab, tab.url) || tab.url).catch(() => {});
   }
@@ -573,6 +575,7 @@ function wireTab(tab) {
       tab.url = url;
       addHistory(tab);
     }
+    lensAfterNavigate(tab, url);
     pushState();
   });
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
@@ -921,6 +924,149 @@ function closeFind() {
   activeTab()?.wc?.focus();
 }
 
+// ─────────────────────────── Recherche par image (façon Google Lens) ───────────────────────────
+// L'image est envoyée à Google Lens, qui montre les images similaires, les produits,
+// le texte reconnu… Elle est d'abord réencodée sur le PC : plus légère (envoi rapide)
+// et débarrassée de ses métadonnées (position GPS, appareil photo…).
+const toBuf = (x) => (x instanceof ArrayBuffer ? Buffer.from(x) : ArrayBuffer.isView(x) ? Buffer.from(x.buffer, x.byteOffset, x.byteLength) : null);
+const LENS_UPLOAD = 'https://lens.google.com/v3/upload';
+const IMG_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'tif', 'tiff', 'ico', 'jfif'];
+const IMG_MAX_BYTES = 30 * 1024 * 1024;
+function prepImage(buf, mime = '') {
+  try {
+    let img = nativeImage.createFromBuffer(buf);
+    if (!img.isEmpty()) {
+      const { width, height } = img.getSize();
+      const k = Math.min(1, 1600 / Math.max(width, height));
+      if (k < 1) img = img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'good' });
+      return mime === 'image/png'   // garde la transparence des PNG (logos, captures)
+        ? { bytes: img.toPNG(), mime: 'image/png', name: 'image.png' }
+        : { bytes: img.toJPEG(90), mime: 'image/jpeg', name: 'image.jpg' };
+    }
+  } catch {}
+  // formats que Chromium ne décode pas ici (webp, avif, heic…) : envoyés tels quels
+  const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '');
+  return { bytes: buf, mime: mime || 'application/octet-stream', name: 'image.' + ext };
+}
+function lensPost(wc, img) {
+  const boundary = '----NexaLens' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const head = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="encoded_image"; filename="${img.name}"\r\nContent-Type: ${img.mime}\r\n\r\n`);
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  wc.loadURL(`${LENS_UPLOAD}?hl=fr&re=df&st=${Date.now()}&ep=gsbubb`, {
+    postData: [{ type: 'rawData', bytes: Buffer.concat([head, img.bytes, tail]) }],
+    extraHeaders: `Content-Type: multipart/form-data; boundary=${boundary}`,
+  }).catch(() => {});
+}
+// Ouvre les résultats : dans l'onglet donné (page d'accueil), sinon dans un nouvel onglet
+function searchImage(buf, mime, { tab: into = null, private: priv } = {}) {
+  if (!buf || !buf.length) { toast("Image vide ou illisible"); return false; }
+  if (buf.length > IMG_MAX_BYTES) { toast('Image trop lourde (30 Mo au plus)'); return false; }
+  const img = prepImage(Buffer.from(buf), String(mime || '').toLowerCase());
+  let tab = into && tabs.has(into.id) ? into : null;
+  if (!tab) {
+    const a = activeTab();
+    tab = a && isHome(a.url) && !a.loading ? a : createTab('https://lens.google.com/', { afterActive: true, private: priv ?? a?.private, lazy: true, title: 'Recherche par image…' });
+  }
+  tab.lensImg = img; tab.lensConsent = false; tab.lensAt = Date.now();
+  tab.title = 'Recherche par image…';
+  if (tab.wc) lensPost(tab.wc, img); else mountTab(tab);   // mountTab envoie l'image (tab.lensImg)
+  if (tab.id !== activeId) activateTab(tab.id); else pushState();
+  sfx('whoosh');
+  if (process.env.NEXA_SMOKE) console.log('LENS envoi', img.mime, img.bytes.length, 'octets', new Error().stack.split('\n').slice(2, 5).map((l) => l.trim()).join(' < '));
+  return true;
+}
+async function searchImageFile(file, opts) {
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return false;
+    if (st.size > IMG_MAX_BYTES) { toast('Image trop lourde (30 Mo au plus)'); return false; }
+    const ext = path.extname(file).slice(1).toLowerCase();
+    const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', ico: 'image/x-icon' }[ext] || '';
+    return searchImage(await fs.promises.readFile(file), mime, opts);
+  } catch { toast("Impossible de lire l'image"); return false; }
+}
+async function pickImageAndSearch(opts) {
+  const r = await dialog.showOpenDialog(win, { title: 'Rechercher une image sur le web', properties: ['openFile'], filters: [{ name: 'Images', extensions: IMG_EXT }] });
+  if (r.canceled || !r.filePaths[0]) return false;
+  return searchImageFile(r.filePaths[0], opts);
+}
+// Presse-papiers (Electron 45 : API asynchrone façon navigator.clipboard, plus de readImage)
+async function clipboardImage() {
+  try {
+    for (const it of await clipboard.read()) {
+      const type = it.types.find((t) => t.startsWith('image/'));
+      if (type) { const b = await it.getType(type); return { buf: Buffer.from(await b.arrayBuffer()), type: b.type || type }; }
+    }
+  } catch {}
+  return null;
+}
+const clipboardHasImage = () => clipboard.has('image/png').catch(() => false);
+const writeClipboardImage = (img) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+async function searchClipboardImage(opts) {
+  const img = await clipboardImage();
+  if (!img) { toast("Le presse-papiers ne contient pas d'image"); return false; }
+  return searchImage(img.buf, img.type, opts);
+}
+// Image d'une page (clic droit) : on récupère ses octets nous-mêmes, comme si on l'avait importée
+async function searchPageImage(tab, src) {
+  try {
+    if (src.startsWith('data:image/')) {
+      const m = /^data:(image\/[\w.+-]+)?(;base64)?,(.*)$/s.exec(src);
+      if (m) return searchImage(m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3])), m[1], { private: tab.private });
+    }
+    if (/^https?:/.test(src)) {
+      const ses = tab.private ? privateSession : mainSession;
+      const r = await ses.fetch(src, { headers: { Referer: tab.url } }).catch(() => ses.fetch(src));
+      if (r.ok) return searchImage(Buffer.from(await r.arrayBuffer()), r.headers.get('content-type') || '', { private: tab.private });
+      // image protégée : Google va la chercher lui-même
+      createTab('https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(src), { afterActive: true, private: tab.private });
+      return true;
+    }
+  } catch {}
+  toast("Impossible de récupérer cette image");
+  return false;
+}
+// Google peut d'abord demander le choix des cookies (Europe) : une fois le choix fait
+// par l'utilisateur, l'image est renvoyée automatiquement.
+function lensAfterNavigate(tab, url) {
+  if (!tab.lensImg) return;
+  let host = '';
+  try { host = new URL(url).hostname; } catch {}
+  if (Date.now() - tab.lensAt > 10 * 60 * 1000) { tab.lensImg = null; return; }
+  if (host === 'consent.google.com') { tab.lensConsent = true; return; }
+  if (tab.lensConsent && /(^|\.)google\.[a-z.]+$/.test(host)) {
+    const img = tab.lensImg; tab.lensImg = null; tab.lensConsent = false;
+    lensPost(tab.wc, img);
+    return;
+  }
+  tab.lensImg = null;
+}
+
+// Menu clic droit de la barre d'adresse
+async function addressMenuTemplate(p = {}) {
+  const ui = win.webContents;
+  const text = String((await clipboard.readText().catch(() => '')) || '').trim();
+  const hasImg = await clipboardHasImage();
+  const t = activeTab();
+  const pageUrl = t && !isHome(t.url) ? t.url : '';
+  const looksUrl = /^(https?:\/\/|nexa:\/\/|file:\/\/)\S+$|^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/i.test(text);
+  const short = text.length > 30 ? text.slice(0, 30) + '…' : text;
+  return [
+    { label: 'Annuler', accelerator: 'Ctrl+Z', enabled: p.canUndo !== false, click: () => ui.undo() },
+    { type: 'separator' },
+    { label: 'Couper', accelerator: 'Ctrl+X', enabled: !!p.sel, click: () => ui.cut() },
+    { label: 'Copier', accelerator: 'Ctrl+C', enabled: !!p.sel, click: () => ui.copy() },
+    { label: 'Coller', accelerator: 'Ctrl+V', enabled: !!text, click: () => ui.paste() },
+    { label: text && looksUrl ? `Coller et aller sur ${short}` : text ? `Coller et rechercher « ${short} »` : 'Coller et aller', enabled: !!text && !text.includes('\n'), click: () => navigate(text) },
+    { label: 'Tout sélectionner', accelerator: 'Ctrl+A', click: () => ui.selectAll() },
+    { type: 'separator' },
+    { label: "Copier l'adresse de la page", enabled: !!pageUrl, click: () => { clipboard.writeText(pageUrl); toast('Adresse copiée'); sfx('check'); } },
+    { type: 'separator' },
+    { label: "Rechercher l'image copiée sur le web", enabled: hasImg, click: () => searchClipboardImage() },
+    { label: 'Rechercher une image sur le web…', click: () => pickImageAndSearch() },
+  ];
+}
+
 // ─────────────────────────── Raccourcis clavier ───────────────────────────
 function handleShortcut(input, tab) {
   if (input.type !== 'keyDown') return false;
@@ -1006,6 +1152,7 @@ function showContextMenu(tab, p) {
       { label: "Enregistrer l'image…", click: () => wc.downloadURL(p.srcURL) },
       { label: "Copier l'image", click: () => wc.copyImageAt(p.x, p.y) },
       { label: "Copier l'adresse de l'image", click: () => clipboard.writeText(p.srcURL) },
+      { label: "Rechercher l'image sur le web (Google Lens)", click: () => searchPageImage(tab, p.srcURL) },
     );
     sep();
   }
@@ -1358,6 +1505,10 @@ function setupIpc() {
       case 'light-toggle': return setLightForActive();
       case 'voice': return startAssistant();
       case 'notes': return openNotes(arg);
+      case 'image-search': return pickImageAndSearch();
+      case 'image-search-clipboard': return searchClipboardImage();
+      case 'image-search-data': { const b = toBuf(arg?.buf); if (b) searchImage(b, arg.type); return; }
+      case 'address-menu': { const w = win; return addressMenuTemplate(arg || {}).then((t) => { if (!w.isDestroyed()) Menu.buildFromTemplate(t).popup({ window: w }); }); }
       case 'find':
         if (arg?.text) wc?.findInPage(arg.text, { forward: arg.forward !== false, findNext: !!arg.next });
         else wc?.stopFindInPage('clearSelection');
@@ -1427,6 +1578,8 @@ function setupIpc() {
         settings.data.wallpaper = w; settings.save();
         return true;
       }
+      case 'image-search': { const t = wcToTab.get(e.sender.id); return pickImageAndSearch({ tab: t && isHome(t.url) ? t : null, private: isPrivate }); }
+      case 'image-search-data': { const t = wcToTab.get(e.sender.id); const b = toBuf(arg?.buf); return b ? searchImage(b, arg.type, { tab: t && isHome(t.url) ? t : null, private: isPrivate }) : false; }
       case 'wallpaper-pick': {
         const r = await dialog.showOpenDialog(win, { title: "Choisir un fond d'écran", properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }] });
         if (r.canceled || !r.filePaths[0]) return false;
@@ -1570,6 +1723,17 @@ function createWindow(opts = {}) {
     if (!passthrough && handleShortcut(input, activeTab())) e.preventDefault();
   });
   bw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // clic droit dans les autres champs de la barre (recherche dans la page…)
+  bw.webContents.on('context-menu', (_e, p) => {
+    if (!p.isEditable) return;
+    useCtx(W);
+    Menu.buildFromTemplate([
+      { label: 'Couper', role: 'cut', enabled: p.editFlags.canCut },
+      { label: 'Copier', role: 'copy', enabled: p.editFlags.canCopy },
+      { label: 'Coller', role: 'paste', enabled: p.editFlags.canPaste },
+      { label: 'Tout sélectionner', role: 'selectAll' },
+    ]).popup({ window: bw });
+  });
   bw.webContents.on('will-navigate', (e) => e.preventDefault());
 
   for (const ev of ['resize', 'maximize', 'unmaximize', 'enter-full-screen']) bw.on(ev, () => setImmediate(() => { if (!bw.isDestroyed()) inCtx(W, layout); }));
@@ -2344,6 +2508,7 @@ const PALETTE_ACTIONS = [
   { id: 'light', title: 'Mode clair pour ce site', icon: 'sun', words: ['theme', 'sombre', 'clair'] },
   { id: 'bookmark', title: 'Ajouter / retirer des favoris', icon: 'star', key: 'Ctrl+D', words: ['favori'] },
   { id: 'copy-url', title: "Copier l'adresse de la page", icon: 'copy', words: ['lien', 'url'] },
+  { id: 'image-search', title: 'Rechercher une image sur le web', icon: 'lens', words: ['lens', 'google lens', 'image similaire', 'photo', 'inversee', 'reverse'] },
   { id: 'mute', title: "Couper / remettre le son de l'onglet", icon: 'sound', words: ['muet', 'silence', 'volume'] },
   { id: 'mute-others', title: 'Couper le son des autres onglets', icon: 'sound', words: ['muet', 'silence'] },
   { id: 'duplicate', title: "Dupliquer l'onglet", icon: 'dup' },
@@ -2428,6 +2593,7 @@ function runAction(id) {
     case 'pip': return pictureInPicture();
     case 'light': return setLightForActive();
     case 'bookmark': return toggleBookmark();
+    case 'image-search': return pickImageAndSearch();
     case 'copy-url': if (tab?.url) { clipboard.writeText(tab.url); toast('Adresse copiée'); sfx('check'); } return;
     case 'mute': return toggleMute(tab);
     case 'mute-others': { let n = 0; for (const t of tabs.values()) if (t.id !== activeId && t.wc && !t.wc.isAudioMuted() && t.audible) { t.wc.setAudioMuted(true); n++; } pushState(); toast(n ? `Son coupé sur ${n} onglet${n > 1 ? 's' : ''}` : 'Aucun autre onglet ne joue de son'); if (n) sfx('off'); return; }
@@ -2478,7 +2644,7 @@ async function screenshotTab() {
     const d = new Date(); const p2 = (n) => String(n).padStart(2, '0');
     const file = path.join(dir, `Capture ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}h${p2(d.getMinutes())}m${p2(d.getSeconds())}.png`);
     fs.writeFileSync(file, img.toPNG());
-    clipboard.writeImage(img);
+    await writeClipboardImage(img).catch(() => {});
     sfx('shot');
     toast('Capture copiée et enregistrée dans Images › Nexa');
   } catch { toast('Capture impossible'); }
@@ -3210,6 +3376,23 @@ function runSmoke(dir) {
       else if (s === 'detach') { const b = win.getBounds(); try { detachTab(activeId, { x: b.x + 400, y: b.y + 300, dx: 30 }); } catch (e) { console.log('DETACH ERR', e.stack); } await new Promise((r) => setTimeout(r, 1500)); }
       else if (s === 'merge') { const b = wins[0].win.getContentBounds(); detachTab(activeId, { x: b.x + 300, y: b.y + 20, dx: 30 }); await new Promise((r) => setTimeout(r, 800)); }
       else if (s === 'ghupdate') await checkGithubUpdate({ force: true });
+      else if (s.startsWith('lens:')) { console.log('LENS fichier', await searchImageFile(s.slice(5))); }
+      else if (s.startsWith('lensimg:')) console.log('LENSIMG', await searchPageImage(activeTab(), s.slice(8)));
+      else if (s === 'lenstab') { const t = activeTab(); console.log('LENSTAB', JSON.stringify({ n: order.length, url: t?.url?.slice(0, 120), title: t?.title, pending: !!t?.lensImg })); }
+      else if (s === 'addrmenu') { console.log('ADDRMENU', JSON.stringify((await addressMenuTemplate({ sel: true })).filter((i) => i.label).map((i) => (i.enabled === false ? '(x) ' : '') + i.label))); }
+      else if (s === 'addrpaste') {   // vrai Ctrl+V clavier dans la barre ; le presse-papiers de l'utilisateur est remis ensuite
+        const fmts = (await clipboard.read().catch(() => [])).flatMap((i) => i.types);
+        if (fmts.some((f) => f !== 'text/plain' && !/Chromium internal/.test(f))) console.log('ADDRPASTE ignoré (presse-papiers non texte)', fmts);
+        else {
+          const prevT = await clipboard.readText().catch(() => '');
+          await clipboard.writeText('exemple-nexa.org/test');
+          focusAddress(); await new Promise((r) => setTimeout(r, 300));
+          for (const type of ['keyDown', 'char', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: type === 'char' ? 'v' : 'V', modifiers: ['control'] });
+          await new Promise((r) => setTimeout(r, 400));
+          console.log('ADDRPASTE', JSON.stringify(await win.webContents.executeJavaScript("document.querySelector('#address').value")));
+          await clipboard.writeText(prevT);
+        }
+      }
       else if (s === 'closewin') { console.log('CLOSEWIN'); win.close(); await new Promise((r) => setTimeout(r, 2500)); console.log('CLOSEWIN still alive', wins.length); }
       else if (s === 'orphan') {   // test : fenêtre détruite sans « close », puis fermeture d'un de ses onglets
         const t = [...tabs.values()].find((x) => x.W && x.W !== cur);

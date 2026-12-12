@@ -297,6 +297,43 @@ addr.addEventListener('keydown', (e) => {
 });
 api.on('focus-address', () => { addr.focus(); addr.select(); });
 
+// Clic droit : couper / copier / coller, « coller et aller », recherche par image
+addr.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (document.activeElement !== addr) addr.focus();
+  api.send('address-menu', { sel: addr.selectionStart !== addr.selectionEnd });
+});
+// Coller une image dans la barre (Ctrl+V) → recherche par image
+const imageFile = (dt) => [...(dt?.files || [])].find((f) => f.type.startsWith('image/'))
+  || [...(dt?.items || [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).find(Boolean);
+async function sendImage(f) {
+  if (!f) return false;
+  api.send('image-search-data', { buf: await f.arrayBuffer(), type: f.type });
+  addr.blur();
+  return true;
+}
+addr.addEventListener('paste', (e) => {
+  const f = imageFile(e.clipboardData);
+  if (f && !e.clipboardData.getData('text/plain').trim()) { e.preventDefault(); sendImage(f); }
+});
+// Glisser une image sur la barre d'adresse → recherche par image
+const omni = $('#omnibox');
+let dropPh = null;
+omni.addEventListener('dragover', (e) => {
+  if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+  e.preventDefault();
+  if (!omni.classList.contains('drop')) { omni.classList.add('drop'); dropPh = addr.placeholder; addr.placeholder = 'Lâche l\'image pour la rechercher sur le web'; addr.value = ''; }
+});
+const endDrop = () => { if (omni.classList.contains('drop')) { omni.classList.remove('drop'); addr.placeholder = dropPh || addr.placeholder; if (state) addr.value = state.active?.url || ''; } };
+omni.addEventListener('dragleave', (e) => { if (!omni.contains(e.relatedTarget)) endDrop(); });
+omni.addEventListener('drop', (e) => {
+  e.preventDefault();
+  endDrop();
+  const f = imageFile(e.dataTransfer);
+  if (f) { sfx('pop'); sendImage(f); }
+  else { const t = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain'); if (t.trim()) api.send('navigate', t.trim().split('\n')[0]); }
+});
+
 // ───────── Boutons ─────────
 $('#back').onclick = () => { sfx('tap'); api.send('back'); };
 $('#forward').onclick = () => { sfx('tap'); api.send('forward'); };
@@ -305,6 +342,7 @@ $('#home').onclick = () => { sfx('tap'); api.send('home'); };
 $('#newtab').onclick = () => api.send('new-tab');
 $('#newtab').oncontextmenu = (e) => { e.preventDefault(); api.send('new-tab', { private: true }); };
 $('#star').onclick = () => api.send('bookmark');
+$('#lens').onclick = () => { sfx('tap'); api.send('image-search'); };
 $('#light').onclick = () => { sfx('tap'); api.send('light-toggle'); };
 $('#mic').onclick = () => api.send('voice');
 $('#notes').onclick = () => { sfx('tap'); api.send('notes'); };
