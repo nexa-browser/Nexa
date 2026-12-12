@@ -374,6 +374,12 @@ async function handle(text, ctx) {
   // ───── Ouvrir un site ─────
   if ((m = /^(?:ouvre|ouvrir|ouvert|va sur|vas sur|aller sur|allez sur|emmene moi sur|lance|affiche|montre moi|direction)\s+(.+)$/.exec(t))) {
     const target = m[1].replace(/^(le |la |les |l ')?(site|page|appli|application)( web| internet)?( officiel(le)?)?( de| du| des| d ')?( la| le| les| l ')?\s*/, '');
+    // « ouvre Steam », « lance Valorant » : une appli installée passe avant le site, sauf pour les sites connus (« ouvre YouTube »)
+    if (ctx.openApp && !/\b(site|page)\b/.test(t) && !/^(ouvert|va sur|vas sur|aller sur|allez sur|emmene moi sur|direction)\b/.test(t)
+      && !SITES.some(([re]) => re.test(target)) && !resolveSite(target, ctx.shortcuts)) {
+      const r = await ctx.openApp(target, { strict: true });
+      if (r?.ok) return { reply: pickOne([`J'ouvre ${r.name}.`, `C'est parti, j'ouvre ${r.name}.`, `${r.name}, c'est parti.`]) };
+    }
     const url = resolveSite(target, ctx.shortcuts) || (ctx.findSite && await ctx.findSite(target));
     if (url) { ctx.open(url); return { reply: pickOne(GO) }; }
     ctx.search(m[1]);
@@ -440,6 +446,14 @@ async function pcCommand(t, ctx) {
   // Applications du PC
   if ((m = /^(?:lance|ouvre|demarre|ouvrir|lancer)\s+(?:l ?'? ?appli(?:cation)?|le logiciel|le programme|le jeu)\s+(.+)$/.exec(t)) || ((m = /^(?:lance|ouvre|demarre)\s+(?:la |le |l ?'? ?|les )?(.+)$/.exec(t)) && APP_NAMES.test(m[1]) && !/(site|page)/.test(t))) {
     const name = m[1].replace(/^(la|le|les|l ?'?)\s+/, '').replace(/^calculette$/, 'calculatrice').replace(/^mes fichiers$|^explorateur de fichiers$/, 'explorateur').replace(/^vs code$/, 'visual studio code').trim();
+    const explicit = /(appli|logiciel|programme|le jeu)/.test(t);
+    if (ctx.openApp) {
+      // applis installées (menu Démarrer, Store, jeux) ; sinon, pour « ouvre Spotify » sans l'appli, on ouvre le site
+      const r = await ctx.openApp(name, { strict: !explicit });
+      if (r?.ok) return { reply: pickOne([`J'ouvre ${r.name}.`, `C'est parti, j'ouvre ${r.name}.`, `${r.name}, c'est parti.`]) };
+      if (!explicit) return null;
+      return { reply: `Je ne trouve pas « ${name} » parmi tes applications. Tu veux que je cherche un site à la place ?`, followUp: true };
+    }
     const r = await ctx.pc('app', name);
     if (r?.ok) return { reply: pickOne(["C'est parti.", 'Je te lance ça.', 'Et voilà.']) };
     return { reply: "Je ne trouve pas cette application sur ton PC. Tu veux que je cherche un site à la place ?", followUp: true };

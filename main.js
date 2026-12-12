@@ -1438,6 +1438,24 @@ function setupIpc() {
       case 'prefs-get': return isPrivate ? null : prefsGet();
       case 'default-browser-get': return isPrivate ? null : { isDefault: await defBrowser.isDefault(), os: process.platform, packaged: app.isPackaged };
       case 'default-browser-set': return isPrivate ? null : defBrowser.makeDefault(settings);
+      // Proposer (une fois par lancement, au plus) de faire de Nexa le navigateur par défaut
+      case 'default-ask': {
+        const a = settings.data.defaultAsk || {};
+        if (isPrivate || defaultAskShown || a.never || Date.now() < (a.snoozeUntil || 0)) return null;
+        if (!app.isPackaged && !process.env.NEXA_SMOKE) return null;
+        if (await defBrowser.isDefault()) return null;
+        defaultAskShown = true;
+        return { os: process.platform };
+      }
+      case 'default-ask-later': {
+        const a = settings.data.defaultAsk || {};
+        a.later = (a.later || 0) + 1;
+        a.snoozeUntil = Date.now() + 7 * 864e5;   // on redemande dans une semaine…
+        if (arg === 'never' || a.later >= 3) a.never = true;   // …trois fois au plus
+        settings.data.defaultAsk = a; settings.save();
+        return true;
+      }
+      case 'default-browser-is': return isPrivate ? null : defBrowser.isDefault();
       case 'prefs-set': return isPrivate ? null : prefsSet(arg);
       case 'storage-info': return isPrivate ? null : storageInfo();
       case 'shield-info': return { lists: shield.listCount, trackersTotal: settings.data.trackersTotal || 0, blockedTotal: settings.data.blockedTotal || 0 };
@@ -2066,6 +2084,7 @@ function startAssistant(opts = {}) {
   assistantSend({ state: 'listening', heard: '', reply: '', hint: useWhisper() ? false : voiceHint, chime: !!opts.chime });
   voiceListen(opts);
   if (piperAvailable()) ensurePiper();   // charge la voix pendant qu'on parle
+  installedApps().catch(() => {});      // et la liste des applis, pour « ouvre Steam »
   return true;
 }
 
@@ -2258,6 +2277,7 @@ function voiceContext() {
       return out.join(' ');
     },
     pc: (cmd, value) => pcCmd(cmd, value),
+    openApp: (name, opts) => openInstalledApp(name, opts),
     vpn: (mode) => { if (!vpn) return null; if (mode === 'status') return vpn.state(); if (mode === 'proton' && !vpn.protonList().length) return { needFile: true }; setVpn(mode === 'on' ? (settings.data.vpn?.lastMode || 'warp') : mode); return vpn.state(); },
     findSite: (q) => findSite(q),
     weather: (city, when) => weatherAnswer(city, when),
@@ -2535,6 +2555,52 @@ function pcCmd(cmd, value) {
     pcIdle = setTimeout(() => { try { pcProc?.kill(); } catch {} }, 3 * 60 * 1000);
   });
 }
+// ───── Applications installées (« ouvre Steam ») ─────
+// Liste du menu Démarrer (Windows : applis de bureau, Microsoft Store, jeux), du dossier Applications (macOS)
+// ou des raccourcis .desktop (Linux), gardée 10 min.
+let appIndex = { at: 0, list: [], loading: null };
+function installedApps(force = false) {
+  if (!force && appIndex.list.length && Date.now() - appIndex.at < 10 * 60 * 1000) return Promise.resolve(appIndex.list);
+  if (appIndex.loading) return appIndex.loading;
+  appIndex.loading = pcCmd('apps-list').then((r) => {
+    const list = (r?.apps || [])
+      .filter((a) => a && a.n && a.id && !/^(https?:|mailto:)/i.test(a.id) && !/_crx_|--app-id/i.test(a.id)   // ni liens web, ni « applis » de Chrome/Edge
+        && !/(uninstall|desinstall|désinstall|readme|lisez|aide|help|support|documentation|manual|release notes)/i.test(a.n))
+      .map((a) => ({ name: a.n, id: a.id, key: voiceCmd.norm(a.n) }));
+    appIndex = { at: Date.now(), list, loading: null };
+    return list;
+  }).catch(() => { appIndex.loading = null; return []; });
+  return appIndex.loading;
+}
+function appScore(key, q) {
+  if (!key || !q) return 0;
+  if (key === q) return 100;
+  const bare = key.replace(/\b(app|application|launcher|client|desktop|for windows|pour windows)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (bare === q) return 95;
+  if (key.startsWith(q + ' ')) return 80;
+  const qw = q.split(' '), kw = key.split(' ');
+  if (qw.every((w) => kw.includes(w))) return 60 + 10 * qw.length / kw.length;
+  if (q.length >= 4 && key.includes(q)) return 40;
+  return 0;
+}
+async function findInstalledApp(name, { strict = false } = {}) {
+  const q = voiceCmd.norm(name).replace(/^(l |la |le |les |mon |ma |mes )/, '').trim();
+  if (q.length < 2) return null;
+  let best = null, bestScore = 0;
+  for (const a of await installedApps()) {
+    const s = appScore(a.key, q);
+    if (s > bestScore || (s === bestScore && best && a.name.length < best.name.length)) { best = a; bestScore = s; }
+  }
+  return bestScore >= (strict ? 60 : 40) ? best : null;
+}
+async function openInstalledApp(name, opts) {
+  const a = await findInstalledApp(name, opts);
+  if (!a) return null;
+  if (process.env.NEXA_SMOKE) { console.log('APP', JSON.stringify(a.name), a.id); return { ok: true, name: a.name }; }   // tests : on n'ouvre rien
+  const r = await pcCmd('app-id', a.id);
+  return r?.ok ? { ok: true, name: a.name } : null;
+}
+
 // ───── Trouver un site à partir de son nom (« ouvre le site de la SNCF ») ─────
 async function findSite(q) {
   const n = voiceCmd.norm(q).replace(/^(le |la |les |l ')?(site|page|appli|application)( web| internet)?( officiel(le)?)?( de| du| des| d ')?( la| le| les| l ')?\s*/, '').trim();
@@ -2982,7 +3048,8 @@ process.on('unhandledRejection', (e) => {
   if (!String(e?.message || e).includes('Script failed to execute')) console.error(e);
 });
 
-const pendingOpen = [];   // liens reçus avant l'ouverture de la fenêtre
+const pendingOpen = [];
+let defaultAskShown = false;   // carte « navigateur par défaut » déjà montrée pendant ce lancement   // liens reçus avant l'ouverture de la fenêtre
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

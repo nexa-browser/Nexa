@@ -342,7 +342,7 @@ footer .wrap{display:flex;gap:16px;align-items:center;justify-content:space-betw
     <div class="assist">
       <div class="reveal" style="max-width:720px">
         <h2>Un assistant <em>qui écoute vraiment.</em></h2>
-        <p class="lead" style="margin:18px auto 0">Dis « Hey Nexa », puis demande l'heure, la météo, un résumé de la page, d'ouvrir YouTube ou de baisser le son. La reconnaissance vocale tourne sur ton ordinateur, pas dans un nuage. Tu n'en veux pas ? Un clic sur le micro de l'accueil et il disparaît.</p>
+        <p class="lead" style="margin:18px auto 0">Dis « Hey Nexa », puis demande l'heure, la météo, un résumé de la page, de baisser le son ou d'ouvrir YouTube… et même tes applications : « ouvre Steam », « lance Discord ». La reconnaissance vocale tourne sur ton ordinateur, pas dans un nuage. Tu n'en veux pas ? Un clic sur le micro de l'accueil et il disparaît.</p>
       </div>
       <div class="orbbox reveal" id="orbbox" role="button" tabindex="0" aria-label="Faire parler l'orbe"><canvas id="orb"></canvas></div>
       <div class="bubble reveal" aria-live="polite">
@@ -396,16 +396,17 @@ const ICONS = {
   mac: '<svg viewBox="0 0 24 24"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.2-1.7-3-1.9-3.6-1.9-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.9-4.3zM13.9 5.3c.7-.9 1.2-2 1-3.2-1 .1-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>',
   linux: '<svg viewBox="0 0 24 24"><path d="M12 2c-2.3 0-3.6 1.9-3.6 4.5 0 1.3.3 2.3-.4 3.6-.9 1.6-2.9 3.9-3 6.6 0 .8.2 1.4.6 1.9-.6.3-1.6.6-1.6 1.4 0 1.1 2.1 1 3.4 1.6 1.2.6 2.3.6 2.9-.2h3.4c.6.8 1.7.8 2.9.2 1.3-.6 3.4-.5 3.4-1.6 0-.8-1-1.1-1.6-1.4.4-.5.6-1.1.6-1.9-.1-2.7-2.1-5-3-6.6-.7-1.3-.4-2.3-.4-3.6C15.6 3.9 14.3 2 12 2zm-1.6 4.1c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm3.2 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zM12 9.2c.9 0 2.2.6 2.2 1 0 .5-1.3 1.2-2.2 1.2s-2.2-.7-2.2-1.2c0-.4 1.3-1 2.2-1z"/></svg>',
 };
-// ready : passe à true quand le fichier d'installation est dans le dossier indiqué.
-// Les fichiers macOS et Linux sortent de la compilation automatique (.github/workflows/build.yml) : les copier dans site/downloads/.
+// Les installateurs sont publiés par la compilation automatique (.github/workflows/build.yml)
+// dans la dernière version du dépôt GitHub : ces liens pointent toujours vers la plus récente.
+const DL = 'https://github.com/Zipolman/Nexa/releases/latest/download/';
 const BUILDS = [
-  { id: 'windows', name: 'Windows', spec: 'Windows 10 et 11 · 64 bits · 354 Mo', file: '../release/Nexa-Setup.exe', label: 'Télécharger pour Windows', ready: true,
+  { id: 'windows', name: 'Windows', spec: 'Windows 10 et 11 · 64 bits · 354 Mo', file: DL + 'Nexa-Setup.exe', label: 'Télécharger pour Windows', ready: true,
     steps: ['Ouvre <code>Nexa-Setup.exe</code>.', 'Choisis le dossier, puis Installer.', 'Nexa s\'ouvre : c\'est prêt.'] },
-  { id: 'mac', name: 'macOS', spec: 'macOS 12 et plus · Apple Silicon et Intel', file: 'downloads/Nexa-mac-arm64.dmg', label: 'Télécharger pour Mac Apple Silicon', ready: false,
-    alt: { file: 'downloads/Nexa-mac-x64.dmg', label: 'Mac avec processeur Intel' },
+  { id: 'mac', name: 'macOS', spec: 'macOS 12 et plus · Apple Silicon et Intel', file: DL + 'Nexa-mac-arm64.dmg', label: 'Télécharger pour Mac Apple Silicon', ready: true,
+    alt: { file: DL + 'Nexa-mac-x64.dmg', label: 'Mac avec processeur Intel' },
     steps: ['Ouvre le fichier .dmg.', 'Glisse Nexa dans Applications.', 'Premier lancement : clic droit sur Nexa, puis Ouvrir.'] },
-  { id: 'linux', name: 'Linux', spec: 'AppImage · Ubuntu, Fedora, Debian… · 64 bits', file: 'downloads/Nexa-linux-x64.AppImage', label: 'Télécharger pour Linux', ready: false,
-    steps: ['Rends le fichier exécutable : <code>chmod +x Nexa*.AppImage</code>', 'Double-clique dessus.', 'Nexa propose de s\'ajouter au menu des applications.'] },
+  { id: 'linux', name: 'Linux', spec: 'AppImage · Ubuntu, Fedora, Debian… · 64 bits', file: DL + 'Nexa-linux.AppImage', label: 'Télécharger pour Linux', ready: true,
+    steps: ['Rends le fichier exécutable : <code>chmod +x Nexa*.AppImage</code>', 'Double-clique dessus.', 'Nexa s\'ajoute tout seul au menu des applications.'] },
 ];
 const ua = navigator.userAgent;
 const mine = /Mac|iPhone|iPad/.test(ua) ? 'mac' : /Linux|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : 'windows';
@@ -536,6 +537,7 @@ const CMDS = [
   ['Ouvrir YouTube', '', () => openSite(1)],
   ['Ouvrir Twitch', '', () => openSite(2)],
   ['Activer le VPN (Cloudflare WARP)', '', () => toast('VPN actif · ton adresse IP est masquée')],
+  ['Définir Nexa comme navigateur par défaut', '', () => toast('Un clic dans les Paramètres, et tous tes liens s\'ouvrent ici')],
   ['Capture d\'écran de la page', 'Ctrl+Maj+S', () => toast('Capture enregistrée dans Images\\Nexa')],
   ['Image dans l\'image', 'Alt+P', () => toast('La vidéo flotte au-dessus de tes fenêtres')],
 ];
@@ -712,9 +714,9 @@ function countTo(el, to) {
   const ASKS = [
     ['Quelle heure est-il ?', () => `Il est ${now().getHours()} h ${String(now().getMinutes()).padStart(2, '0')}.`],
     ['Ouvre YouTube', () => 'J\'ouvre YouTube.'],
+    ['Ouvre Steam', () => 'J\'ouvre Steam.'],
     ['Baisse le son', () => 'Volume à 30 %.'],
     ['Résume cette page', () => 'Nexa est un navigateur léger qui bloque les pubs, endort les onglets inutilisés et répond à la voix.'],
-    ['Qui était Marie Curie ?', () => 'Marie Curie est une physicienne et chimiste, deux fois prix Nobel, pionnière de l\'étude de la radioactivité.'],
     ['Active le VPN', () => 'VPN activé avec Cloudflare WARP.'],
   ];
   $('#asks').innerHTML = ASKS.map(([q], i) => `<button class="chip" data-i="${i}">${q}</button>`).join('');
@@ -747,7 +749,7 @@ function countTo(el, to) {
     ['Notes et planning', 'Un bloc-notes, le planning du mois et ton emploi du temps, toujours à portée de main.', P('<rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3"/>')],
     ['Protection contre l\'hameçonnage', 'Les faux sites connus sont bloqués avant de s\'afficher, et leurs téléchargements aussi.', P('<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M12 8v5M12 16h.01"/>')],
     ['Toujours à jour', 'Les nouvelles versions s\'installent toutes seules au démarrage.', P('<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/>')],
-    ['S\'adapte à ton écran', 'Du portable 13 pouces à l\'écran 4K, la barre se réorganise d\'elle-même.', P('<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/>')],
+    ['Ton navigateur par défaut', 'Un clic, et les liens de tes mails, de Discord ou de tes documents s\'ouvrent dans Nexa.', P('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')],
   ];
   $('#grid').innerHTML = F.map(([t, d, i]) => `<article class="feat reveal"><div class="ic">${i}</div><h3>${t}</h3><p>${d}</p></article>`).join('');
   $('#grid').addEventListener('pointermove', (e) => { const c = e.target.closest('.feat'); if (!c) return; const r = c.getBoundingClientRect(); c.style.setProperty('--x', `${e.clientX - r.left}px`); c.style.setProperty('--y', `${e.clientY - r.top}px`); });

@@ -127,11 +127,14 @@ while ($true) {
       'media' { $vk = @{ 'pause' = 0xB3; 'lecture' = 0xB3; 'suivant' = 0xB0; 'precedent' = 0xB1; 'stop' = 0xB2 }[[string]$c.value]; if ($vk) { [NexaSys.Keys]::Press([byte]$vk) } else { $out.ok = $false } }
       'lock' { [NexaSys.Keys]::LockWorkStation() | Out-Null }
       'app' { $t = Find-App ([string]$c.value); if ($t) { Start-Process $t; $out.target = $t } else { $out.ok = $false; $out.error = 'introuvable' } }
+      # Toutes les applis du menu Démarrer (bureau, Microsoft Store, jeux Steam/Epic…) : nom + identifiant
+      'apps-list' { $out.apps = @(Get-StartApps | ForEach-Object { @{ n = $_.Name; id = $_.AppID } }) }
+      'app-id' { Start-Process explorer.exe -ArgumentList ('shell:AppsFolder\' + [string]$c.value); $out.target = [string]$c.value }
       'battery' { $b = Get-CimInstance Win32_Battery | Select-Object -First 1; if ($b) { $out.value = [int]$b.EstimatedChargeRemaining; $out.charging = ($b.BatteryStatus -eq 2) } else { $out.ok = $false } }
       'sleep' { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) | Out-Null }
       default { $out.ok = $false; $out.error = 'commande inconnue' }
     }
   } catch { $out.ok = $false; $out.error = $_.Exception.Message }
-  [Console]::Out.WriteLine(($out | ConvertTo-Json -Compress))
+  [Console]::Out.WriteLine(($out | ConvertTo-Json -Compress -Depth 4))
   [Console]::Out.Flush()
 }

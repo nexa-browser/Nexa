@@ -1,6 +1,6 @@
-# Nexa — compile les installateurs macOS et Linux (et Windows) sur les machines de GitHub.
-# Lancer : onglet « Actions » du dépôt → « Compiler Nexa » → Run workflow, ou pousser une étiquette v*.
-# Les fichiers produits sont joints à la fin de l'exécution (section « Artifacts »).
+# Nexa — compile les installateurs Windows, macOS et Linux sur les machines de GitHub,
+# puis les publie dans une « Release » du dépôt (liens utilisés par le site : releases/latest/download/…).
+# Lancement : pousser une étiquette v* (ex. v3.9.0), ou onglet « Actions » → « Compiler Nexa » → Run workflow.
 name: Compiler Nexa
 
 on:
@@ -8,12 +8,16 @@ on:
   push:
     tags: ['v*']
 
+permissions:
+  contents: write   # pour créer la Release
+
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { os: windows-latest, target: win, arch: x64 }
           - { os: macos-14, target: mac, arch: arm64 }     # Mac Apple Silicon
           - { os: macos-13, target: mac, arch: x64 }       # Mac Intel
           - { os: ubuntu-22.04, target: linux, arch: x64 }
@@ -28,6 +32,7 @@ jobs:
         with: { node-version: 22, cache: npm }
 
       - name: Compiler Whisper (reconnaissance vocale)
+        if: matrix.target != 'win'
         run: |
           git clone --depth 1 https://github.com/ggml-org/whisper.cpp ../whisper.cpp
           cmake -S ../whisper.cpp -B ../whisper.cpp/build -DCMAKE_BUILD_TYPE=Release \
@@ -35,8 +40,11 @@ jobs:
             -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
           cmake --build ../whisper.cpp/build --config Release -j 4 --target whisper-server
 
-      - name: Récupérer voix et VPN
-        run: node scripts/fetch-vendor.js ${{ matrix.target }} ${{ matrix.arch }} ../whisper.cpp/build/bin/whisper-server
+      - name: Récupérer voix, modèle et VPN
+        shell: bash
+        run: |
+          if [ "${{ matrix.target }}" = "win" ]; then node scripts/fetch-vendor.js win x64
+          else node scripts/fetch-vendor.js ${{ matrix.target }} ${{ matrix.arch }} ../whisper.cpp/build/bin/whisper-server; fi
 
       - run: npm ci
 
@@ -47,7 +55,24 @@ jobs:
         with:
           name: Nexa-${{ matrix.target }}-${{ matrix.arch }}
           path: |
+            release/Nexa-Setup.exe
             release/*.dmg
-            release/*.zip
             release/*.AppImage
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Nexa ${{ github.ref_name }}
+          files: dist/*
+          body: |
+            Installateurs de Nexa ${{ github.ref_name }} :
+            - Windows : Nexa-Setup.exe
+            - Mac Apple Silicon : Nexa-mac-arm64.dmg · Mac Intel : Nexa-mac-x64.dmg (clic droit › Ouvrir au premier lancement)
+            - Linux : Nexa-linux.AppImage (chmod +x, puis double-clic)

@@ -175,6 +175,8 @@ async function sys(cmd, value) {
         }
         case 'lock': await run('pmset', ['displaysleepnow']); break;
         case 'app': { const a = findApp(macApps(), value); if (!a) return { ok: false, error: 'introuvable' }; detach('open', [a.path]); out.target = a.name; break; }
+        case 'apps-list': out.apps = macApps().map((a) => ({ n: a.name, id: a.path })); break;
+        case 'app-id': if (!fs.existsSync(String(value))) return { ok: false }; detach('open', [String(value)]); break;
         case 'battery': {
           const o = await run('pmset', ['-g', 'batt']); const m = /(\d+)%;\s*(\w+)/.exec(o || '');
           if (!m) return { ok: false };
@@ -206,6 +208,13 @@ async function sys(cmd, value) {
             detach(parts[0], parts.slice(1));
           }
           out.target = a.name; break;
+        }
+        case 'apps-list': out.apps = linuxApps().map((a) => ({ n: a.name, id: a.id })); break;
+        case 'app-id': {
+          const a = linuxApps().find((x) => x.id === value);
+          if (!a) return { ok: false };
+          if (!(await has('gtk-launch')) || !detach('gtk-launch', [a.id])) { const parts = a.exec.replace(/%[fFuUdDnNickvm]/g, '').trim().split(/\s+/); detach(parts[0], parts.slice(1)); }
+          break;
         }
         case 'battery': {
           const b = (() => { try { return fs.readdirSync('/sys/class/power_supply').find((d) => /^BAT/.test(d)); } catch { return null; } })();

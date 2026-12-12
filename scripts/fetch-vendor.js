@@ -1,6 +1,7 @@
 // Nexa — récupère les programmes de la voix et du VPN pour macOS ou Linux, dans vendor-mac/ ou vendor-linux/.
 // (Windows garde vendor/.) Utilisé par la compilation automatique (.github/workflows/build.yml).
 //   node scripts/fetch-vendor.js <mac|linux> <arm64|x64> [chemin/vers/whisper-server]
+//   node scripts/fetch-vendor.js win x64   (Windows : binaires déjà dans vendor/, seulement le modèle et la voix)
 // Whisper n'a pas de binaire officiel pour ces systèmes : la CI le compile depuis les sources et passe son chemin.
 'use strict';
 const fs = require('fs');
@@ -9,8 +10,8 @@ const os = require('os');
 const { execFileSync } = require('child_process');
 
 const [osName, arch, whisperBin] = process.argv.slice(2);
-if (!['mac', 'linux'].includes(osName) || !['arm64', 'x64'].includes(arch)) {
-  console.error('usage : node scripts/fetch-vendor.js <mac|linux> <arm64|x64> [whisper-server]');
+if (!['mac', 'linux', 'win'].includes(osName) || !['arm64', 'x64'].includes(arch)) {
+  console.error('usage : node scripts/fetch-vendor.js <mac|linux|win> <arm64|x64> [whisper-server]');
   process.exit(1);
 }
 const root = path.join(__dirname, '..');
@@ -42,8 +43,10 @@ const untar = (file, dir) => { fs.mkdirSync(dir, { recursive: true }); execFileS
 const exe = (f) => fs.chmodSync(f, 0o755);
 
 (async () => {
-  fs.rmSync(out, { recursive: true, force: true });
-  fs.mkdirSync(path.join(out, 'vpn'), { recursive: true });
+  if (osName !== 'win') {
+    fs.rmSync(out, { recursive: true, force: true });
+    fs.mkdirSync(path.join(out, 'vpn'), { recursive: true });
+  }
 
   // Gros fichiers communs à tous les systèmes (pas forcément dans le dépôt) : pris sur Hugging Face s'ils manquent
   const HF = 'https://huggingface.co/';
@@ -53,6 +56,7 @@ const exe = (f) => fs.chmodSync(f, 0o755);
     [path.join(root, 'vendor', 'piper', 'fr_FR-siwis-medium.onnx.json'), HF + 'rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json'],
   ];
   for (const [file, url] of shared) if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); await get(url, file); }
+  if (osName === 'win') { console.log('vendor (Windows) prêt'); return; }
 
   console.log('Piper (voix de Nexa)');
   untar(await get(PIPER + PIPER_FILE, path.join(tmp, PIPER_FILE)), out);       // → piper/

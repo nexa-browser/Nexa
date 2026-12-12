@@ -571,6 +571,44 @@ $('#disk-clean').onclick = async (e) => {
 };
 
 // ───── Navigateur par défaut ─────
+// Carte de l'accueil : proposée tant que Nexa n'est pas le navigateur par défaut (une fois par lancement, au plus)
+const DEF_STEPS = {
+  win32: ['Dans les <b>Paramètres</b> qui viennent de s’ouvrir, clique sur <b>Définir par défaut</b>, tout en haut.', 'C’est tout : tu peux revenir ici.'],
+  darwin: ['macOS te demande : « Utiliser Nexa ? »', 'Clique sur <b>Utiliser « Nexa »</b>.'],
+  linux: ['C’est fait : les liens s’ouvriront dans Nexa.'],
+};
+async function defaultAsk() {
+  const a = await nexa.call('default-ask').catch(() => null);
+  if (!a) return;
+  const box = $('#def-ask');
+  const close = (later) => { box.classList.add('out'); setTimeout(() => { box.hidden = true; }, 260); if (later) nexa.call('default-ask-later', later); };
+  setTimeout(() => { box.hidden = false; sfx('pop'); }, 2500);   // laisse d'abord l'accueil s'afficher
+  $('#def-later').onclick = () => { sfx('tap'); close('later'); };
+  $('#def-x').onclick = () => { sfx('tap'); close('never'); };
+  $('#def-yes').onclick = async () => {
+    sfx('tap');
+    const r = await nexa.call('default-browser-set').catch(() => null);
+    $('#def-title').textContent = a.os === 'linux' && r?.ok ? 'Nexa est ton navigateur par défaut' : 'Plus qu’un clic';
+    $('#def-text').hidden = true;
+    const steps = (r?.ok || a.os === 'win32') ? DEF_STEPS[a.os] || [] : [r?.msg || ''];
+    $('#def-steps').innerHTML = steps.map((s) => `<li>${s}</li>`).join('');
+    $('#def-steps').hidden = false;
+    $('#def-acts').innerHTML = '<button id="def-ok" class="btn-ghost">J’ai fini</button>';
+    $('#def-ok').onclick = () => check(true);
+    // retour des Paramètres : si c'est fait, on félicite et on referme
+    const check = async (manual) => {
+      if (await nexa.call('default-browser-is').catch(() => false)) {
+        box.classList.add('done');
+        $('#def-title').textContent = 'C’est fait ! Nexa est ton navigateur par défaut';
+        $('#def-steps').hidden = true; $('#def-acts').hidden = true;
+        sfx('done'); setTimeout(() => close(), 2600);
+        window.removeEventListener('focus', onFocus);
+      } else if (manual) close('later');
+    };
+    const onFocus = () => setTimeout(check, 600);
+    window.addEventListener('focus', onFocus);
+  };
+}
 async function renderDefault() {
   const d = await nexa.call('default-browser-get').catch(() => null);
   if (!d) return;
@@ -640,6 +678,7 @@ $('#voice-btn').onclick = async () => {
   setTimeout(renderMem, 5000);
 };
 
+defaultAsk();
 renderMem();
 setInterval(() => { if (!document.hidden) renderMem(); }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderMem(); });

@@ -1,6 +1,6 @@
 {
   "name": "nexa",
-  "version": "3.8.1",
+  "version": "3.9.0",
   "description": "Nexa — navigateur web personnel",
   "main": "bootstrap.js",
   "scripts": {
@@ -9,7 +9,8 @@
     "build": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --win && node scripts/make-update.js",
     "update": "node scripts/prebuild.js && node scripts/make-update.js",
     "build:mac": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --mac",
-    "build:linux": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --linux"
+    "build:linux": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --linux",
+    "build:win": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --win"
   },
   "author": "Nexa",
   "license": "UNLICENSED",
@@ -185,7 +186,7 @@
       "icon": "assets/icon-1024.png",
       "category": "Network",
       "executableName": "nexa",
-      "artifactName": "Nexa-linux-${arch}.${ext}",
+      "artifactName": "Nexa-linux.${ext}",
       "synopsis": "Navigateur léger et discret",
       "desktop": {
         "entry": {
