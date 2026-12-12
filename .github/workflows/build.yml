@@ -1,0 +1,53 @@
+# Nexa — compile les installateurs macOS et Linux (et Windows) sur les machines de GitHub.
+# Lancer : onglet « Actions » du dépôt → « Compiler Nexa » → Run workflow, ou pousser une étiquette v*.
+# Les fichiers produits sont joints à la fin de l'exécution (section « Artifacts »).
+name: Compiler Nexa
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, target: mac, arch: arm64 }     # Mac Apple Silicon
+          - { os: macos-13, target: mac, arch: x64 }       # Mac Intel
+          - { os: ubuntu-22.04, target: linux, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CSC_IDENTITY_AUTO_DISCOVERY: false   # pas de certificat Apple : application non signée
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+
+      - name: Compiler Whisper (reconnaissance vocale)
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/whisper.cpp ../whisper.cpp
+          cmake -S ../whisper.cpp -B ../whisper.cpp/build -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_SERVER=ON \
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
+          cmake --build ../whisper.cpp/build --config Release -j 4 --target whisper-server
+
+      - name: Récupérer voix et VPN
+        run: node scripts/fetch-vendor.js ${{ matrix.target }} ${{ matrix.arch }} ../whisper.cpp/build/bin/whisper-server
+
+      - run: npm ci
+
+      - name: Compiler l'installateur
+        run: npm run build:${{ matrix.target }} -- --${{ matrix.arch }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexa-${{ matrix.target }}-${{ matrix.arch }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+          if-no-files-found: error

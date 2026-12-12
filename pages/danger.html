@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Site dangereux</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .wrap { min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 24px; }
+    .card { max-width: 580px; padding: 44px 40px 36px; border-radius: 32px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+    .ico { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 22px; display: grid; place-items: center; background: var(--card-3); color: var(--text); }
+    .ico svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    h1 { margin: 0 0 12px; font: 400 36px/1.1 var(--serif); }
+    p { color: var(--text-2); margin: 0 auto 8px; }
+    .host { display: inline-block; margin: 6px 0 4px; padding: 4px 12px; border-radius: 10px; background: var(--card-2); font-size: 13px; color: var(--text); word-break: break-all; }
+    .actions { margin-top: 26px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+    .risk { border: 0; background: none; color: var(--text-3); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .risk:hover { color: var(--text-2); }
+    small { display: block; margin-top: 18px; color: var(--text-3); font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap"><div class="card">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3.8l6.5 2.4v5c0 4.2-2.8 7.1-6.5 8.4-3.7-1.3-6.5-4.2-6.5-8.4v-5z"/><path d="M12 8.5v4"/><path d="M12 15.6v.1"/></svg></div>
+    <h1 id="title">Site dangereux bloqué</h1>
+    <p id="why"></p>
+    <div class="host" id="host"></div>
+    <div class="actions">
+      <button class="btn-main" id="back">Revenir en sécurité</button>
+      <button class="risk" id="go">Je comprends le risque, continuer quand même</button>
+    </div>
+    <small>Listes publiques URLhaus (malware) et OpenPhish / PhishTank (hameçonnage), vérifiées sur ton PC : Nexa n'envoie pas les adresses que tu visites.</small>
+  </div></div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const url = q.get('u') || '';
+    let host = url; try { host = new URL(url).hostname; } catch {}
+    document.getElementById('host').textContent = host;
+    const phishing = q.get('k') === 'phishing';
+    document.title = phishing ? 'Hameçonnage bloqué' : 'Site dangereux bloqué';
+    document.getElementById('title').textContent = phishing ? 'Tentative d’hameçonnage' : 'Site dangereux bloqué';
+    document.getElementById('why').textContent = phishing
+      ? 'Ce site se fait passer pour un autre (banque, livraison, réseau social…) pour voler des mots de passe ou des numéros de carte.'
+      : 'Ce site est connu pour diffuser des virus ou des logiciels malveillants.';
+    document.getElementById('back').onclick = () => { if (history.length > 1) history.back(); else location.href = 'nexa://home/'; };
+    document.getElementById('go').onclick = () => { if (confirm('Ouvrir quand même ce site ? Ne saisis aucun mot de passe ni code.')) nexa.call('danger-allow', url); };
+  </script>
+</body>
+</html>

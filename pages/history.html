@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Historique</title>
+  <link rel="stylesheet" href="common.css">
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <h1>Historique</h1>
+      <input id="filter" class="field" placeholder="Rechercher dans l'historique" style="width:300px" autofocus>
+      <button id="clear" class="btn-ghost btn-danger">Tout effacer</button>
+    </div>
+    <div id="list"></div>
+  </main>
+  <script src="list.js"></script>
+  <script>
+    NexaList({
+      source: 'history',
+      group: true,
+      empty: 'Aucun historique pour le moment.',
+      remove: (it) => nexa.call('remove-history', { url: it.url, time: it.time }),
+      clear: async () => {
+        if (!confirm('Effacer tout l\'historique ?')) return false;
+        await nexa.call('clear-history'); return true;
+      },
+    });
+  </script>
+</body>
+</html>

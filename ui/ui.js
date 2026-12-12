@@ -1,0 +1,387 @@
+'use strict';
+const $ = (s) => document.querySelector(s);
+const api = window.nexaUI;
+
+let state = null;
+let editing = false;
+const tabEls = new Map();
+
+const sfx = (name) => window.NexaSfx?.play(name);
+const svg = (id, cls = '') => `<svg class="ico ${cls}"><use href="#${id}"/></svg>`;
+const isHome = (url) => !url || url.startsWith('nexa://home');
+
+// ───────── Onglets ─────────
+function makeTab(id) {
+  const el = document.createElement('div');
+  el.className = 'tab';
+  el.innerHTML = `<span class="fav"></span><span class="title"></span><button class="audio" hidden></button><button class="close" title="Fermer (Ctrl+W)">${svg('i-close')}</button>`;
+  el.querySelector('.audio').addEventListener('mousedown', (e) => e.stopPropagation());
+  el.querySelector('.audio').addEventListener('click', (e) => { e.stopPropagation(); api.send('mute-tab', id); });
+  el.addEventListener('pointerdown', (e) => tabPointerDown(e, id, el));
+  el.addEventListener('pointermove', tabPointerMove);
+  el.addEventListener('pointerup', tabPointerUp);
+  el.addEventListener('pointercancel', tabPointerUp);
+  el.addEventListener('lostpointercapture', tabPointerUp);
+  el.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); api.send('close-tab', id); } });
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); api.send('tab-menu', { id }); });
+  el.querySelector('.close').addEventListener('click', (e) => { e.stopPropagation(); api.send('close-tab', id); });
+
+  return el;
+}
+
+// ───────── Déplacement des onglets (façon Chrome) ─────────
+// L'onglet suit le curseur, les autres glissent pour lui faire de la place.
+// Tiré hors de la barre (ou hors de la fenêtre) → il part dans une nouvelle fenêtre Nexa.
+let drag = null;
+const TEAR_Y = 56;
+function tabPointerDown(e, id, el) {
+  if (e.button !== 0 || e.target.closest('.close, .audio') || drag) return;
+  if (state?.activeId !== id) { sfx('tick'); api.send('activate', id); }
+  drag = { id, el, x0: e.clientX, y0: e.clientY, pid: e.pointerId, started: false, to: -1, tear: false };
+  try { el.setPointerCapture(e.pointerId); } catch {}
+}
+function startTabDrag() {
+  const els = [...$('#tabs').children];
+  drag.els = els;
+  drag.from = els.indexOf(drag.el);
+  drag.to = drag.from;
+  drag.rects = els.map((x) => x.getBoundingClientRect());
+  drag.rect = drag.rects[drag.from];
+  drag.step = drag.rects.length > 1 ? drag.rects[1].left - drag.rects[0].left : drag.rect.width + 4;
+  drag.stripBottom = $('#tabstrip').getBoundingClientRect().bottom;
+  drag.started = true;
+  document.body.classList.add('tab-dragging');
+  els.forEach((x) => x.classList.add('shifting'));
+  drag.el.classList.remove('shifting');
+  drag.el.classList.add('lifted');
+}
+function tabPointerMove(e) {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.started) { if (Math.hypot(dx, dy) < 6) return; startTabDrag(); }
+  const { rects, rect, from } = drag;
+  const outside = e.clientY > drag.stripBottom + TEAR_Y || e.clientY < -24 || e.clientX < -24 || e.clientX > innerWidth + 24;
+  if (outside !== drag.tear) {
+    drag.tear = outside;
+    drag.el.classList.toggle('tearing', outside);
+    document.body.classList.toggle('tab-tearing', outside);
+    if (outside) sfx('tick');
+  }
+  const minDx = rects[0].left - rect.left, maxDx = rects[rects.length - 1].right - rect.right;
+  const cx = Math.max(minDx, Math.min(maxDx, dx));
+  const lift = drag.tear ? Math.max(-14, Math.min(dy, 22)) : Math.max(-3, Math.min(dy * 0.15, 6));
+  drag.el.style.transform = `translate(${cx}px, ${lift}px)${drag.tear ? ' scale(.94)' : ''}`;
+  // place cible : nombre d'onglets dont le centre est passé
+  let to = from;
+  if (!drag.tear) {
+    const center = rect.left + rect.width / 2 + cx;
+    to = 0;
+    rects.forEach((r, i) => { if (i !== from && center > r.left + r.width / 2) to++; });
+  }
+  if (to !== drag.to) {
+    drag.to = to;
+    drag.els.forEach((x, i) => {
+      if (i === from) return;
+      let s = 0;
+      if (from < to && i > from && i <= to) s = -drag.step;
+      else if (to < from && i >= to && i < from) s = drag.step;
+      x.style.transform = s ? `translateX(${s}px)` : '';
+    });
+  }
+}
+function tabPointerUp(e) {
+  if (!drag || (e.pointerId != null && e.pointerId !== drag.pid)) return;
+  const d = drag; drag = null;
+  try { d.el.releasePointerCapture(d.pid); } catch {}
+  if (!d.started) return;
+  document.body.classList.remove('tab-dragging', 'tab-tearing');
+  const reset = () => d.els.forEach((x) => { x.classList.remove('shifting', 'lifted', 'tearing'); x.style.transform = ''; });
+  if (d.tear && e.type === 'pointerup') {
+    reset();
+    sfx('pop');
+    api.send('detach-tab', { id: d.id, x: e.screenX, y: e.screenY, dx: d.x0 - d.rect.left });
+    return;
+  }
+  if (d.to === d.from) {
+    // retour en douceur à sa place
+    d.el.classList.remove('lifted', 'tearing'); d.el.classList.add('settling');
+    d.el.style.transform = '';
+    setTimeout(() => { d.els.forEach((x) => x.classList.remove('shifting', 'settling')); }, 200);
+    return;
+  }
+  // FLIP : on réordonne le DOM, puis l'onglet glisse de sa position actuelle vers sa nouvelle place
+  const visual = d.el.getBoundingClientRect().left;
+  d.els.forEach((x) => { x.classList.remove('shifting'); x.style.transition = 'none'; x.style.transform = ''; });
+  const container = $('#tabs');
+  const others = d.els.filter((x) => x !== d.el);
+  container.insertBefore(d.el, others[d.to] || null);
+  const now = d.el.getBoundingClientRect().left;
+  d.el.style.transform = `translateX(${visual - now}px)`;
+  void d.el.offsetWidth;
+  d.els.forEach((x) => { x.style.transition = ''; });
+  d.el.classList.remove('lifted', 'tearing'); d.el.classList.add('settling');
+  d.el.style.transform = '';
+  setTimeout(() => d.el.classList.remove('settling'), 200);
+  sfx('tick');
+  api.send('move-tab', { id: d.id, to: d.to });
+}
+
+function setFavicon(el, t) {
+  const fav = el.querySelector('.fav');
+  let key;
+  if (isHome(t.url) || (t.url || '').startsWith('nexa://')) key = t.private ? 'private' : 'logo';
+  else key = t.favicon ? 'img:' + t.favicon : (t.private ? 'private' : 'globe');
+  if (fav.dataset.key === key) return;
+  fav.dataset.key = key;
+  if (key === 'logo') fav.innerHTML = svg('i-logo', 'logo');
+  else if (key === 'private') fav.innerHTML = svg('i-mask');
+  else if (key === 'globe') fav.innerHTML = svg('i-globe');
+  else {
+    const img = new Image();
+    img.onerror = () => { fav.innerHTML = svg('i-globe'); };
+    img.src = t.favicon;
+    fav.replaceChildren(img);
+  }
+}
+
+function renderTabs() {
+  const container = $('#tabs');
+  const ids = new Set(state.tabs.map((t) => t.id));
+  for (const [id, el] of tabEls) if (!ids.has(id)) { el.remove(); tabEls.delete(id); }
+
+  state.tabs.forEach((t, i) => {
+    let el = tabEls.get(t.id);
+    if (!el) { el = makeTab(t.id); tabEls.set(t.id, el); }
+    if (container.children[i] !== el) container.insertBefore(el, container.children[i] || null);
+    el.classList.toggle('active', t.id === state.activeId);
+    el.classList.toggle('private', t.private);
+    el.classList.toggle('loading', t.loading && !isHome(t.url));
+    el.classList.toggle('asleep', !!t.asleep);
+    const title = t.title || (isHome(t.url) ? 'Nouvel onglet' : t.url);
+    const titleEl = el.querySelector('.title');
+    if (titleEl.textContent !== title) titleEl.textContent = title;
+    el.title = title + (t.private ? ' — privé' : '') + (t.asleep ? ' — en veille (0 Mo)' : '');
+    setFavicon(el, t);
+    const au = el.querySelector('.audio');
+    const show = t.audible || t.muted;
+    au.hidden = !show;
+    el.classList.toggle('playing', !!t.audible && !t.muted);
+    if (show) {
+      const k = t.muted ? 'i-vol-off' : 'i-vol';
+      if (au.dataset.k !== k) { au.dataset.k = k; au.innerHTML = svg(k); }
+      au.title = t.muted ? 'Réactiver le son de cet onglet' : 'Couper le son de cet onglet';
+    }
+  });
+  sizeTabs();
+}
+
+function sizeTabs() {
+  const container = $('#tabs');
+  const avail = document.body.clientWidth - 142 - 10 - 34 - 40 - 48; // marges, logo, +, zone de drag
+  const n = Math.max(1, tabEls.size);
+  const w = Math.max(40, Math.min(210, (avail - 4 * (n - 1)) / n));
+  for (const el of container.children) {
+    el.style.width = w + 'px';
+    el.style.flexBasis = w + 'px';
+    el.classList.toggle('narrow', w < 90);
+  }
+}
+window.addEventListener('resize', sizeTabs);
+
+// ───────── Barre d'outils ─────────
+let wasLoading = false;
+function renderToolbar() {
+  const a = state.active;
+  document.body.classList.toggle('private', !!a?.private);
+  $('#back').disabled = !a?.canBack;
+  $('#forward').disabled = !a?.canForward;
+  const reload = $('#reload');
+  reload.innerHTML = svg(a?.loading ? 'i-stop' : 'i-reload');
+  reload.title = a?.loading ? 'Arrêter (Échap)' : 'Actualiser (F5)';
+  reload.dataset.mode = a?.loading ? 'stop' : 'reload';
+
+  const addr = $('#address');
+  if (!editing) addr.value = a?.url || '';
+  addr.placeholder = a?.private ? 'Recherche privée avec Brave ou adresse' : 'Rechercher avec Brave ou saisir une adresse  ·  Ctrl+K : tout le reste';
+
+  const sec = $('#secure');
+  const raw = a?.rawUrl || '';
+  let cls = 'secure', icon = 'i-search', tip = '';
+  if (raw.startsWith('https://')) { cls += ' https'; icon = 'i-lock'; tip = 'Connexion sécurisée'; }
+  else if (raw.startsWith('http://')) { cls += ' insecure'; icon = 'i-warn'; tip = 'Connexion non sécurisée'; }
+  else if (raw.startsWith('nexa://') && !isHome(raw)) { cls += ' internal'; icon = 'i-logo'; tip = 'Page Nexa'; }
+  sec.className = cls; sec.title = tip;
+  if (sec.dataset.icon !== icon) { sec.dataset.icon = icon; sec.innerHTML = svg(icon); }
+
+  $('#private-pill').hidden = !a?.private;
+  $('#mic').hidden = !!state.voiceOff;   // assistant vocal coupé depuis l'accueil
+  const star = $('#star');
+  star.hidden = !a || a.internal;
+  star.classList.toggle('on', !!a?.bookmarked);
+  star.title = a?.bookmarked ? 'Retirer des favoris (Ctrl+D)' : 'Ajouter aux favoris (Ctrl+D)';
+
+  const light = $('#light');
+  light.hidden = !a?.canLight;
+  light.classList.toggle('on', !!a?.scheme);
+  light.title = a?.scheme === 'light' ? 'Mode clair forcé pour ce site — clic pour revenir au thème normal'
+    : a?.scheme === 'dark' ? 'Mode sombre forcé pour ce site — clic pour revenir au thème normal'
+      : 'Inverser le thème de ce site (sombre ↔ clair)';
+
+  const zoom = $('#zoom');
+  zoom.hidden = !a || a.zoom === 100;
+  zoom.textContent = (a?.zoom || 100) + ' %';
+
+  const vb = $('#vpn'), v = state.vpn || {};
+  vb.classList.toggle('on', v.status === 'on');
+  vb.classList.toggle('connecting', v.status === 'connecting');
+  vb.classList.toggle('error', v.status === 'error');
+  vb.title = v.status === 'on' ? `VPN actif (${{ warp: 'Cloudflare WARP', proton: 'Proton VPN', tor: 'Tor' }[v.mode] || v.mode})${v.loc ? ' · sortie ' + v.loc : ''}`
+    : v.status === 'connecting' ? (v.detail || 'VPN : connexion…') : v.status === 'error' ? 'VPN : ' + v.detail : 'VPN : désactivé';
+  const shield = $('#shield');
+  shield.classList.toggle('off', !state.adblock);
+  const shieldIcon = state.adblock ? 'i-shield' : 'i-shield-off';
+  const use = shield.querySelector('use');
+  if (use.getAttribute('href') !== '#' + shieldIcon) use.setAttribute('href', '#' + shieldIcon);
+  const badge = $('#blocked');
+  const pageCount = (a?.blocked || 0) + (a?.popups || 0);
+  badge.hidden = !state.adblock || !pageCount;
+  badge.textContent = pageCount > 99 ? '99+' : String(pageCount);
+  shield.title = state.adblock
+    ? `Protection active\nCette page : ${a?.trackers || 0} traqueur(s), ${Math.max(0, (a?.blocked || 0) - (a?.trackers || 0))} pub(s), ${a?.popups || 0} pop-up(s)\nAu total : ${(state.trackersTotal || 0).toLocaleString('fr-FR')} traqueurs, ${state.blockedTotal.toLocaleString('fr-FR')} pubs et traqueurs, ${state.popupsTotal.toLocaleString('fr-FR')} pop-ups\nLiens nettoyés · HTTPS d'abord · sites dangereux bloqués\nClic : désactiver le bloqueur`
+    : 'Bloqueur de pubs et de pop-ups désactivé — clic pour l\'activer';
+
+  // Barre de progression
+  const prog = $('#progress');
+  const loading = !!a?.loading && !isHome(raw);
+  if (loading && !wasLoading) { prog.className = ''; void prog.offsetWidth; prog.className = 'on'; }
+  else if (!loading && wasLoading) prog.className = 'done';
+  wasLoading = loading;
+}
+
+// ───────── Barre d'adresse ─────────
+const addr = $('#address');
+addr.addEventListener('focus', () => {
+  setTimeout(() => addr.select(), 0);
+  api.send('preconnect', 'https://search.brave.com/'); // la recherche démarre plus vite
+});
+addr.addEventListener('blur', () => { editing = false; if (state) addr.value = state.active?.url || ''; });
+addr.addEventListener('input', async (e) => {
+  editing = true;
+  if (!e.inputType || !e.inputType.startsWith('insert')) return;
+  const typed = addr.value;
+  const sug = await api.suggest(typed);
+  if (sug && addr.value === typed && sug.toLowerCase().startsWith(typed.toLowerCase()) && sug.length > typed.length) {
+    addr.value = typed + sug.slice(typed.length);
+    addr.setSelectionRange(typed.length, addr.value.length);
+  }
+});
+addr.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const v = addr.value.trim();
+    if (!v) return;
+    editing = false;
+    sfx('whoosh');
+    api.send('navigate', v);
+    addr.blur();
+  } else if (e.key === 'Escape') {
+    if (addr.selectionStart !== addr.selectionEnd && addr.selectionEnd === addr.value.length && editing) {
+      addr.value = addr.value.slice(0, addr.selectionStart); // annule l'autocomplétion
+    } else {
+      editing = false;
+      addr.value = state?.active?.url || '';
+      api.send('focus-content');
+    }
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    editing = true;
+  }
+});
+api.on('focus-address', () => { addr.focus(); addr.select(); });
+
+// ───────── Boutons ─────────
+$('#back').onclick = () => { sfx('tap'); api.send('back'); };
+$('#forward').onclick = () => { sfx('tap'); api.send('forward'); };
+$('#reload').onclick = (e) => { sfx('tap'); api.send(e.currentTarget.dataset.mode === 'stop' ? 'stop' : 'reload'); };
+$('#home').onclick = () => { sfx('tap'); api.send('home'); };
+$('#newtab').onclick = () => api.send('new-tab');
+$('#newtab').oncontextmenu = (e) => { e.preventDefault(); api.send('new-tab', { private: true }); };
+$('#star').onclick = () => api.send('bookmark');
+$('#light').onclick = () => { sfx('tap'); api.send('light-toggle'); };
+$('#mic').onclick = () => api.send('voice');
+$('#notes').onclick = () => { sfx('tap'); api.send('notes'); };
+$('#shield').onclick = () => api.send('adblock');
+$('#ext').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('ext-menu', { x: r.left, y: r.bottom + 2 }); };
+$('#vpn').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('vpn-menu', { x: r.left, y: r.bottom + 2 }); };
+$('#zoom').onclick = () => api.send('zoom-reset');
+const popupPos = (el) => { const r = el.getBoundingClientRect(); return { x: r.right - 4, y: r.bottom + 2 }; };
+$('#menu').onclick = (e) => api.send('menu', popupPos(e.currentTarget));
+$('#downloads').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('downloads', { x: r.left, y: r.bottom + 2 }); };
+$('#tabs').addEventListener('dblclick', (e) => { if (e.target.id === 'tabs') api.send('new-tab'); });
+
+// ───────── Téléchargements ─────────
+api.on('downloads', (d) => {
+  const btn = $('#downloads');
+  btn.classList.toggle('show', d.count > 0);
+  btn.classList.toggle('active', d.active > 0);
+  const ring = $('#dl-ring');
+  if (d.active > 0) {
+    const p = d.progress > 1 ? 0.25 : Math.max(0.02, d.progress);
+    ring.style.background = `conic-gradient(#d6d6da ${p * 360}deg, rgba(255,255,255,.08) 0)`;
+  } else ring.style.background = 'none';
+});
+
+// ───────── Recherche dans la page ─────────
+const findBar = $('#findbar');
+const findInput = $('#find-input');
+let findTimer = null;
+api.on('find-open', () => { findBar.hidden = false; findInput.focus(); findInput.select(); if (findInput.value) doFind(); });
+api.on('find-close', () => { findBar.hidden = true; $('#find-count').textContent = ''; });
+api.on('find-result', (r) => { $('#find-count').textContent = r.total ? `${r.active} sur ${r.total}` : 'Aucun résultat'; });
+function doFind(next = false, forward = true) { api.send('find', { text: findInput.value, next, forward }); if (!findInput.value) $('#find-count').textContent = ''; }
+findInput.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(() => doFind(), 120); });
+findInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') doFind(true, !e.shiftKey);
+  if (e.key === 'Escape') api.send('find-close');
+});
+$('#find-next').onclick = () => doFind(true, true);
+$('#find-prev').onclick = () => doFind(true, false);
+$('#find-close').onclick = () => api.send('find-close');
+
+// ───────── Toast ─────────
+let toastTimer = null;
+api.on('sfx', (name) => sfx(name));
+api.on('toast', (msg) => {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+});
+
+api.on('state', (s) => {
+  state = s;
+  if (s.sounds) window.NexaSfx?.config(s.sounds);
+  renderTabs(); renderToolbar();
+});
+
+// ───────── « Hey Nexa » : écoute discrète en continu ─────────
+// Seuls les bouts de parole sont envoyés à Whisper (en local), jamais sur Internet.
+let wake = null, wakeWant = false, wakeStarting = false;
+async function wakeStart() {
+  if (wake || wakeStarting || !wakeWant) return;
+  wakeStarting = true;
+  const h = await NexaMic.start({
+    mode: 'continuous', minThreshold: 0.014, maxSegMs: 4500,
+    onSegment: (wav) => { if (wakeWant) api.send('wake-audio', wav); },
+    onDone: (r) => { wake = null; if (r?.error && wakeWant) setTimeout(wakeStart, 15000); },
+  }).catch(() => null);
+  wakeStarting = false;
+  if (!wakeWant) { h?.stop(); return; }
+  wake = h;
+  $('#mic').classList.toggle('wake', !!wake);
+}
+function wakeStop() { wake?.stop(); wake = null; $('#mic').classList.remove('wake'); }
+api.on('wake', (w) => {
+  wakeWant = !!w.on && !w.paused;
+  $('#mic').title = w.on ? 'Assistant vocal (Ctrl+Maj+Espace) · dis « Hey Nexa »' : 'Assistant vocal (Ctrl+Maj+Espace)';
+  if (wakeWant) wakeStart(); else wakeStop();
+});
+api.send('wake-ready');

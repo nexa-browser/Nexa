@@ -1,0 +1,180 @@
+{
+  "name": "nexa",
+  "version": "3.8.0",
+  "description": "Nexa — navigateur web personnel",
+  "main": "bootstrap.js",
+  "scripts": {
+    "start": "electron .",
+    "icon": "electron scripts/make-icon.js",
+    "build": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --win && node scripts/make-update.js",
+    "update": "node scripts/prebuild.js && node scripts/make-update.js",
+    "build:mac": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --mac",
+    "build:linux": "node scripts/gen-action-preload.js && node scripts/prebuild.js && electron-builder --linux"
+  },
+  "author": "Nexa",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "electron-chrome-extensions": "^4.10.0",
+    "electron-chrome-web-store": "^0.13.0"
+  },
+  "productName": "Nexa",
+  "build": {
+    "appId": "fr.nexa.navigateur",
+    "productName": "Nexa",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "build-info.json",
+      "bootstrap.js",
+      "main.js",
+      "preload-ui.js",
+      "preload-tab.js",
+      "preload-assistant.js",
+      "preload-overlay.js",
+      "voice-commands.js",
+      "ai.js",
+      "vpn.js",
+      "shield.js",
+      "platform.js",
+      "preload-actions.js",
+      "preload-store.js",
+      "voice.ps1",
+      "ui/**",
+      "pages/**",
+      "assets/**",
+      "package.json",
+      "system.ps1"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "extraResources": [
+        {
+          "from": "vendor/piper",
+          "to": "piper"
+        },
+        {
+          "from": "vendor/whisper",
+          "to": "whisper",
+          "filter": [
+            "*.exe",
+            "*.dll"
+          ]
+        },
+        {
+          "from": "vendor/models/ggml-small-q5_1.bin",
+          "to": "whisper/ggml-small-q5_1.bin"
+        },
+        {
+          "from": "vendor/vpn",
+          "to": "vpn"
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Nexa-portable.exe"
+    },
+    "nsis": {
+      "artifactName": "Nexa-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Nexa",
+      "guid": "04bc387a-66e6-5663-8604-46539c383dc4"
+    },
+    "asarUnpack": [
+      "voice.ps1",
+      "system.ps1"
+    ],
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "compression": "maximum",
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "assets/icon-1024.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "Nexa-mac-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "vendor-mac/piper",
+          "to": "piper"
+        },
+        {
+          "from": "vendor-mac/whisper",
+          "to": "whisper"
+        },
+        {
+          "from": "vendor/models/ggml-small-q5_1.bin",
+          "to": "whisper/ggml-small-q5_1.bin"
+        },
+        {
+          "from": "vendor-mac/vpn",
+          "to": "vpn"
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Nexa écoute « Hey Nexa » et tes commandes vocales. Le son reste sur ton Mac."
+      }
+    },
+    "dmg": {
+      "title": "Nexa"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "assets/icon-1024.png",
+      "category": "Network",
+      "executableName": "nexa",
+      "artifactName": "Nexa-linux-${arch}.${ext}",
+      "synopsis": "Navigateur léger et discret",
+      "desktop": {
+        "entry": {
+          "Name": "Nexa",
+          "Comment": "Navigateur web",
+          "MimeType": "text/html;x-scheme-handler/http;x-scheme-handler/https;",
+          "StartupWMClass": "Nexa"
+        }
+      },
+      "extraResources": [
+        {
+          "from": "vendor-linux/piper",
+          "to": "piper"
+        },
+        {
+          "from": "vendor-linux/whisper",
+          "to": "whisper"
+        },
+        {
+          "from": "vendor/models/ggml-small-q5_1.bin",
+          "to": "whisper/ggml-small-q5_1.bin"
+        },
+        {
+          "from": "vendor-linux/vpn",
+          "to": "vpn"
+        }
+      ]
+    }
+  }
+}

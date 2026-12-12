@@ -1,0 +1,499 @@
+'use strict';
+// Nexa — interprétation des commandes vocales (en français).
+
+const norm = (s) => String(s || '')
+  .normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase().replace(/[’`]/g, "'").replace(/[.,!?;:«»"()]/g, ' ')
+  .replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+
+const SITES = [
+  [/^(you ?tube|youtub)/, 'https://www.youtube.com/'],
+  [/^twitch/, 'https://www.twitch.tv/'],
+  [/^git ?hub/, 'https://github.com/'],
+  [/^(claude|cloud)$/, 'https://claude.ai/'],
+  [/^(g ?mail|mes mails|mes e ?mails|ma boite mail|mail)/, 'https://mail.google.com/'],
+  [/^google drive|^drive/, 'https://drive.google.com/'],
+  [/^google maps|^maps|^la carte/, 'https://www.google.com/maps'],
+  [/^google$/, 'https://www.google.com/'],
+  [/^wiki/, 'https://fr.wikipedia.org/'],
+  [/^amazon/, 'https://www.amazon.fr/'],
+  [/^netflix/, 'https://www.netflix.com/'],
+  [/^discord/, 'https://discord.com/app'],
+  [/^insta/, 'https://www.instagram.com/'],
+  [/^(twitter|x)$/, 'https://x.com/'],
+  [/^reddit/, 'https://www.reddit.com/'],
+  [/^spotify/, 'https://open.spotify.com/'],
+  [/^deezer/, 'https://www.deezer.com/'],
+  [/^le ?bon ?coin/, 'https://www.leboncoin.fr/'],
+  [/^stack ?overflow/, 'https://stackoverflow.com/'],
+  [/^(chat ?gpt|chat gpt)/, 'https://chatgpt.com/'],
+  [/^le monde/, 'https://www.lemonde.fr/'],
+  [/^mdn/, 'https://developer.mozilla.org/fr/'],
+  [/^tik ?tok/, 'https://www.tiktok.com/'],
+  [/^facebook/, 'https://www.facebook.com/'],
+  [/^linkedin/, 'https://www.linkedin.com/'],
+  [/^(sncf|sncf connect|la sncf|train|trains)/, 'https://www.sncf-connect.com/'],
+  [/^doctolib/, 'https://www.doctolib.fr/'],
+  [/^pronote/, 'https://www.index-education.com/fr/pronote-info191-demo.php'],
+  [/^(ameli|la secu|securite sociale)/, 'https://www.ameli.fr/'],
+  [/^(impots|les impots|impot)/, 'https://www.impots.gouv.fr/'],
+  [/^(caf|la caf)$/, 'https://www.caf.fr/'],
+  [/^(la poste|laposte)/, 'https://www.laposte.fr/'],
+  [/^(outlook|hotmail|mes mails outlook)/, 'https://outlook.live.com/mail/'],
+  [/^(vinted)/, 'https://www.vinted.fr/'],
+  [/^(cdiscount)/, 'https://www.cdiscount.com/'],
+  [/^(fnac)/, 'https://www.fnac.com/'],
+  [/^(darty)/, 'https://www.darty.com/'],
+  [/^(boulanger)/, 'https://www.boulanger.com/'],
+  [/^(decathlon)/, 'https://www.decathlon.fr/'],
+  [/^(ikea)/, 'https://www.ikea.com/fr/fr/'],
+  [/^(allocine|allo cine)/, 'https://www.allocine.fr/'],
+  [/^(booking)/, 'https://www.booking.com/'],
+  [/^(airbnb)/, 'https://www.airbnb.fr/'],
+  [/^(deepl)/, 'https://www.deepl.com/translator'],
+  [/^(google traduction|traducteur|google translate)/, 'https://translate.google.fr/'],
+  [/^(meteo france)/, 'https://meteofrance.com/'],
+  [/^(france ?info)/, 'https://www.francetvinfo.fr/'],
+  [/^(le figaro|figaro)/, 'https://www.lefigaro.fr/'],
+  [/^(l ?equipe|lequipe)/, 'https://www.lequipe.fr/'],
+  [/^(prime video|amazon prime)/, 'https://www.primevideo.com/'],
+  [/^(disney|disney plus|disney\+)/, 'https://www.disneyplus.com/'],
+  [/^(canal|canal plus|mycanal)/, 'https://www.canalplus.com/'],
+  [/^(steam)/, 'https://store.steampowered.com/'],
+  [/^(epic games)/, 'https://store.epicgames.com/fr/'],
+  [/^(whatsapp)/, 'https://web.whatsapp.com/'],
+  [/^(snapchat|snap)$/, 'https://www.snapchat.com/'],
+  [/^(pinterest)/, 'https://www.pinterest.fr/'],
+  [/^(google agenda|agenda google|calendar)/, 'https://calendar.google.com/'],
+  [/^(google docs|docs)$/, 'https://docs.google.com/'],
+  [/^(google photos|mes photos)/, 'https://photos.google.com/'],
+  [/^(marmiton)/, 'https://www.marmiton.org/'],
+  [/^(leclerc|e ?leclerc)/, 'https://www.e.leclerc/'],
+  [/^(carrefour)/, 'https://www.carrefour.fr/'],
+  [/^(auchan)/, 'https://www.auchan.fr/'],
+  [/^(free|free mobile)$/, 'https://www.free.fr/'],
+  [/^(orange)$/, 'https://www.orange.fr/'],
+  [/^(sfr)$/, 'https://www.sfr.fr/'],
+  [/^(bouygues)/, 'https://www.bouyguestelecom.fr/'],
+];
+
+const JOKES = [
+  "Pourquoi les plongeurs plongent-ils toujours en arrière ? Parce que sinon, ils tombent dans le bateau.",
+  "Que dit un informaticien quand il s'ennuie ? Je me fichier.",
+  "Pourquoi le livre de maths est-il triste ? Parce qu'il a trop de problèmes.",
+  "Quel est le comble pour un électricien ? De ne pas être au courant.",
+  "Qu'est-ce qu'un crocodile qui surveille la pharmacie ? Un Lacoste garde.",
+  "Pourquoi les oiseaux volent-ils vers le sud ? Parce que c'est trop loin à pied.",
+  "C'est l'histoire d'un pingouin qui respire par les fesses. Un jour, il s'assoit… et il meurt.",
+];
+
+const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
+const GO = ["C'est parti.", 'Tout de suite.', "J'ouvre ça.", 'Voilà !', 'Et voilà.'];
+
+// ───── Nombres dits en toutes lettres ─────
+const WORD_NUM = { zero: 0, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12,
+  treize: 13, quatorze: 14, quinze: 15, seize: 16, vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, cent: 100 };
+const numWord = (w) => (/^\d+$/.test(w) ? Number(w) : WORD_NUM[w] ?? NaN);
+
+function parseDuration(t) {
+  let sec = 0; let found = false;
+  const re = /(\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante|cinquante|soixante)\s*(secondes?|sec|minutes?|min|mn|heures?|h)\b/g;
+  for (const x of t.matchAll(re)) {
+    const n = numWord(x[1]); if (Number.isNaN(n)) continue;
+    sec += n * (x[2].startsWith('h') ? 3600 : x[2].startsWith('m') ? 60 : 1); found = true;
+  }
+  if (found && /et demie/.test(t)) sec += /heure/.test(t) ? 1800 : 30;
+  if (!found && /(un|une) quart d'?\s?heure/.test(t)) { sec = 900; found = true; }
+  if (!found && /(une )?demi(e)? ?heure/.test(t)) { sec = 1800; found = true; }
+  return found ? sec : 0;
+}
+
+// ───── Calculs ─────
+function calculate(t) {
+  let e = t.replace(/^(combien (font|fait|ca fait)|calcule|ca fait combien|combien ca fait|c'?\s?est combien)\s*/, '').replace(/\s*(ca fait combien|egal combien|font combien)\s*$/, '');
+  e = e.replace(/\b(zero|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|cent)\b/g, (w) => String(WORD_NUM[w]));
+  e = e.replace(/(\d) (\d{3})\b/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/racine carree (de |d')?\s*([\d.]+)/g, 'Math.sqrt($2)')
+    .replace(/([\d.]+)\s*(pour ?cent|%)\s*(de|d')\s*([\d.]+)/g, '($1/100*$4)')
+    .replace(/au carre/g, '**2').replace(/au cube/g, '**3').replace(/puissance/g, '**')
+    .replace(/multiplie par|fois|\bx\b|×/g, '*').replace(/divise par|\bsur\b|÷/g, '/')
+    .replace(/\bplus\b/g, '+').replace(/\bmoins\b/g, '-')
+    .replace(/\s+/g, '');
+  if (!e || !/\d/.test(e) || !/^[\d.+\-*/()]+$/.test(e.replace(/Math\.sqrt/g, ''))) return null;
+  try {
+    const v = Function(`"use strict";return (${e})`)();
+    if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+    const r = Math.round(v * 10000) / 10000;
+    return String(r).replace('.', ',');
+  } catch { return null; }
+}
+
+let pending = null;   // question en attente de réponse (ex. « pour quelle ville ? »)
+
+const DAY_NAMES = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+
+function hourText(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
+}
+const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const TT = require('./pages/timetable-utils');
+let abSwap = false; // fourni par le contexte (préférence « inverser A/B »)
+const coursesFor = (tt, date) => TT.coursesFor(tt, date, abSwap);
+const subj = (tt, c) => tt.subjects[c.subject]?.short || c.subject;
+
+function listJoin(items) {
+  if (items.length <= 1) return items.join('');
+  return items.slice(0, -1).join(', ') + ' et ' + items[items.length - 1];
+}
+
+function describeDay(tt, date, label, filter) {
+  let list = coursesFor(tt, date);
+  if (filter) list = list.filter(filter);
+  const dayName = DAY_NAMES[date.getDay()];
+  if (!list.length) {
+    if (date.getDay() === 0 || date.getDay() === 6) return `${label}, c'est le week-end : pas cours ! Profites-en.`;
+    return `${label}, tu n'as pas cours${filter ? ' sur ce créneau' : ''}.`;
+  }
+  // Fusionne les cours identiques qui se suivent (ex. 2 h de maths)
+  const names = [];
+  for (const c of list) { const n = subj(tt, c); if (names[names.length - 1] !== n) names.push(n); }
+  const first = list[0];
+  const last = list[list.length - 1];
+  const wk = TT.weekLetter(tt, date, abSwap);
+  return `${label} ${label.toLowerCase().includes(dayName) ? '' : dayName + ', '}${wk ? `semaine ${wk}, ` : ''}tu commences à ${hourText(first.start)} avec ${names[0]}`
+    + (names.length > 1 ? `, puis ${listJoin(names.slice(1))}` : '')
+    + `. Tu finis à ${hourText(last.end)}.`;
+}
+
+function resolveSite(target, shortcuts) {
+  const t = norm(target).replace(/^(le site|la page|l'appli|l'application|le|la|les|mes|mon|ma)\s+/, '');
+  for (const s of shortcuts || []) if (norm(s.title) === t) return s.url;
+  for (const [re, url] of SITES) if (re.test(t)) return url;
+  const dotted = t.replace(/\s+point\s+/g, '.').replace(/\s+/g, '');
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dotted)) return 'https://' + dotted;
+  return null;
+}
+
+/**
+ * Interprète une phrase et agit via `ctx`. Renvoie { reply, silent? } (promesse possible).
+ */
+async function handle(text, ctx) {
+  let raw = String(text || '').trim();
+  let t = norm(raw);
+  if (!t) return { reply: "Je n'ai rien entendu. Réessaie ?" };
+  const name = ctx.name || '';
+  const comma = name ? ', ' + name : '';
+  abSwap = !!ctx.abSwap;
+  let m;
+
+  // « Nexa » tout seul → il écoute la suite ; « Nexa, ouvre YouTube » → on enlève le nom
+  if (/^((hey|he|dis|ok|eh|et) )?nexa$/.test(t)) return { reply: pickOne(['Oui ?', 'Je t’écoute ?', `Oui${comma} ?`]), followUp: true };
+  t = t.replace(/^((hey|he|dis|ok|eh|et) )?nexa\s+/, '');
+  raw = raw.replace(/^\s*((hey|hé|dis|ok|eh|et)[\s,]+)?nexa[\s,!.]+/i, '');
+
+  // Réponse à une question posée juste avant
+  const wasPending = pending; pending = null;
+  if (wasPending === 'sleep') {
+    if (/^(oui|ouais|vas y|ok|d'accord|confirme|go)/.test(t)) { setTimeout(() => ctx.pc?.('sleep'), 1800); return { reply: 'Bonne pause ! Je mets le PC en veille.' }; }
+    return { reply: "D'accord, je ne fais rien." };
+  }
+  if (wasPending === 'weather' && t.split(' ').length <= 4 && !/^(non|laisse|annule|rien)/.test(t)) {
+    return weatherReply(raw.replace(/^(a|à|pour|sur)\s+/i, ''), 0, ctx);
+  }
+
+  if (/^(stop|arrete|tais toi|silence|annule|laisse tomber)\b/.test(t) && !/(minuteur|timer|rappel|alarme|chrono)/.test(t)) return { reply: '', silent: true };
+  if (/^(bonjour|salut|coucou|hello|hey|yo)\b/.test(t) && t.split(' ').length <= 3) return { reply: `Salut${name ? ' ' + name : ''} ! Qu'est-ce que je peux faire pour toi ?`, followUp: true };
+  if (/^merci/.test(t) && t.split(' ').length <= 4) return { reply: `Avec plaisir${comma}.` };
+  if (/(qui es tu|tu es qui|comment tu t'appelles)/.test(t)) return { reply: "Je suis Nexa, ton navigateur. Je peux ouvrir des sites, chercher, lire ton emploi du temps ou prendre des notes." };
+  if (/(que sais tu faire|qu'est ce que tu sais faire|aide moi|tu peux faire quoi)/.test(t)) {
+    return { reply: "Plein de choses ! Ouvrir n'importe quel site, régler le son ou la luminosité, mettre la musique en pause, lancer une appli, un minuteur, te donner la météo, tes cours, résumer une page… ou simplement discuter." };
+  }
+  if (/blague/.test(t)) return { reply: JOKES[Math.floor(Math.random() * JOKES.length)] };
+
+  if (/quelle heure/.test(t)) {
+    const d = new Date();
+    return { reply: `Il est ${d.getHours()} h ${String(d.getMinutes()).padStart(2, '0')}.` };
+  }
+  if (/(quel jour|quelle date|on est le combien|on est quel jour)/.test(t)) {
+    return { reply: `Nous sommes ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.` };
+  }
+
+  // ───── Minuteurs ─────
+  if (/(minuteur|timer|chrono|compte a rebours|rappel)/.test(t) && /^(annule|arrete|supprime|stoppe|enleve)/.test(t)) {
+    const n = ctx.cancelTimers();
+    return { reply: n ? (n > 1 ? `J'ai annulé tes ${n} minuteurs.` : 'Minuteur annulé.') : "Tu n'as aucun minuteur en cours." };
+  }
+  if (/minuteur|timer/.test(t) && /(reste|combien|ou en est)/.test(t)) {
+    const list = ctx.timersLeft();
+    if (!list.length) return { reply: "Tu n'as aucun minuteur en cours." };
+    return { reply: list.map((x) => `${x.label ? x.label + ' : ' : ''}il reste ${ctx.durationText(x.left)}`).join('. ') + '.' };
+  }
+  const dur = parseDuration(t);
+  if (dur && (/(minuteur|timer|chrono|compte a rebours|alarme|reveil)/.test(t) || /^(rappelle moi|previens moi|dis moi|avertis moi)? ?dans /.test(t) || /^dans /.test(t))) {
+    if (dur > 24 * 3600) return { reply: 'Je ne peux pas aller au-delà de 24 heures.' };
+    let label = '';
+    const lm = /dans\s+.+?(?:secondes?|minutes?|heures?|min|sec|h)\b(?:\s+et demie)?\s*(?:de |d'|d’|pour |que |qu'|qu’)?(.*)$/i.exec(raw);
+    if (lm && lm[1] && !/minuteur|timer/i.test(lm[1])) label = lm[1].trim().replace(/[.!?]+$/, '');
+    ctx.timer(dur, label);
+    return { reply: label ? `D'accord, je te le rappelle dans ${ctx.durationText(dur)}.` : pickOne([`C'est parti pour ${ctx.durationText(dur)}.`, `Minuteur de ${ctx.durationText(dur)}, c'est lancé.`]) };
+  }
+
+  // ───── Calculs ─────
+  if (/^(combien (font|fait|ca fait)|calcule|ca fait combien|combien ca fait)/.test(t) || /\d\s*(plus|moins|fois|x|divise par|multiplie par|pour ?cent de)\s*\d/.test(t) || /racine carree/.test(t)) {
+    const r = calculate(raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’`]/g, "'").replace(/[?!]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim());
+    if (r !== null) return { reply: pickOne([`Ça fait ${r}.`, `Le résultat est ${r}.`, `${r}.`]) };
+  }
+
+  // ───── Météo ─────
+  if (/(meteo|quel temps|va t ?il pleuvoir|il va pleuvoir|il pleut|fait il (chaud|froid|beau)|il fait (chaud|froid|beau)|temperature (dehors|exterieure))/.test(t)) {
+    const when = /apres demain/.test(t) ? 2 : /demain/.test(t) ? 1 : 0;
+    const cm = [...raw.matchAll(/(?:^|\s)(?:à|a|sur|pour|en)\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]*)/gi)].pop()
+      || [...raw.matchAll(/(?:^|\s)(?:de|d'|d’)\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ' -]*)/g)].pop();
+    let city = cm ? cm[1].replace(/\s+(demain|après-demain|apres-demain|aujourd.?.?hui|ce soir|ce matin|cet après-midi|s'il te plaît|stp)\b.*$/i, '').replace(/[?.!\s]+$/, '').trim() : '';
+    if (/^(demain|après|apres|aujourd|ce|cet|la|le|quel|il)\b/i.test(city)) city = '';
+    return weatherReply(city, when, ctx);
+  }
+
+  // ───── En savoir plus (après une réponse) ─────
+  if (/^(ouvre (le|la|la page)|en savoir plus|montre moi( ca| la page)?|plus d'infos|ouvre wikipedia)$/.test(t) && ctx.lastLink()) {
+    ctx.open(ctx.lastLink());
+    return { reply: pickOne(GO) };
+  }
+
+  // ───── Culture générale (Wikipédia) ─────
+  if ((m = /^(?:qui (?:est|etait|sont|etaient)|c ?'? ?est qui|qu ?'? ?est ce qu(?:e|'|’)?|c ?'? ?est quoi|que (?:veut dire|signifie)|definition (?:de |du |d'|des )?|definis|parle moi (?:de |du |des |d')|dis m'en plus sur|explique moi(?: ce qu ?'? ?est)?)\s*(.+)$/.exec(t))) {
+    const q = m[1].replace(/^(un |une |le |la |les |l'|des |du |d')/, '').replace(/\s*(exactement|stp|s'il te plait)$/, '').trim();
+    if (q.length > 1) {
+      const w = await ctx.wiki(q);
+      if (w) { ctx.setLastLink(w.url); return { reply: w.text, link: w.url }; }
+      ctx.search(raw);
+      return { reply: "Je n'ai pas de réponse toute prête, voici ce que dit le web." };
+    }
+  }
+
+  // ───── Emploi du temps ─────
+  if (/(prochain cours|cours suivant|emploi du temps|quels cours|mes cours|j ?'? ?ai cours)/.test(t) && !/^(ouvre|affiche|montre)/.test(t) && !ctx.timetable?.courses?.length) {
+    return { reply: "Ton emploi du temps est encore vide. Tu peux le remplir dans Planning, puis je te dirai tes cours." };
+  }
+  if (/(prochain cours|cours suivant)/.test(t)) {
+    const now = new Date();
+    const cur = now.getHours() * 60 + now.getMinutes();
+    const next = coursesFor(ctx.timetable, now).find((c) => toMin(c.start) > cur);
+    if (!next) return { reply: "Plus de cours pour aujourd'hui !" };
+    return { reply: `Ton prochain cours : ${subj(ctx.timetable, next)} à ${hourText(next.start)}${next.room ? ', salle ' + next.room : ''}.` };
+  }
+  if (/(cours|emploi du temps|edt|j ?'? ?ai quoi|qu ?'? ?est ce que j ?'? ?ai|ma journee|cet apres midi|ce matin)/.test(t) && !/^(ouvre|affiche|montre)/.test(t)) {
+    const now = new Date();
+    let date = now; let label = "Aujourd'hui,";
+    if (/apres demain/.test(t)) { date = new Date(now); date.setDate(now.getDate() + 2); label = 'Après-demain,'; }
+    else if (/demain/.test(t)) { date = new Date(now); date.setDate(now.getDate() + 1); label = 'Demain,'; }
+    else {
+      const di = DAY_NAMES.findIndex((n) => new RegExp(`\\b${n}\\b`).test(t));
+      if (di >= 0) {
+        date = new Date(now);
+        date.setDate(now.getDate() + ((di - now.getDay() + 7) % 7));
+        label = `${DAY_NAMES[di][0].toUpperCase()}${DAY_NAMES[di].slice(1)},`;
+      }
+    }
+    let filter = null;
+    if (/(cet apres midi|apres midi)/.test(t)) filter = (c) => toMin(c.start) >= 12 * 60;
+    else if (/(ce matin|le matin|matin)/.test(t)) filter = (c) => toMin(c.start) < 12 * 60;
+    return { reply: describeDay(ctx.timetable, date, label, filter) };
+  }
+
+  // ───── Notes ─────
+  if ((m = /^(?:note|notes|prends note|prendre note|ajoute une note|ajoute aux notes|rappelle moi|retiens)\s*(?:que |qu'|de |d'|:)?\s*(.+)$/.exec(t))) {
+    const content = raw.replace(/^\s*(note[sz]?|prends note|prendre note|ajoute une note|ajoute aux notes|rappelle[- ]moi|retiens)\s*(que |qu'|qu’|de |d'|d’|d |:)?\s*/i, '');
+    ctx.addNote(content || m[1]);
+    return { reply: "C'est noté dans tes notes du jour." };
+  }
+  if (/(bloc notes|mes notes|les notes|carnet)/.test(t) && /^(ouvre|affiche|montre|va|lance)/.test(t)) { ctx.openNotes('notes'); return { reply: 'Voici tes notes.' }; }
+  if (/(planning|emploi du temps|agenda|calendrier)/.test(t)) { ctx.openNotes('planning'); return { reply: 'Voici ton planning.' }; }
+
+  // ───── YouTube ─────
+  if ((m = /^(?:mets|joue|lance|regarde|cherche|trouve)\s+(.+?)\s+(?:sur|dans) you ?tube$/.exec(t)) || (m = /^you ?tube\s+(.+)$/.exec(t))) {
+    ctx.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(m[1]));
+    return { reply: `Je cherche « ${m[1]} » sur YouTube.` };
+  }
+
+  // ───── Onglets & navigation ─────
+  if (/(onglet prive|navigation privee|mode prive)/.test(t)) { ctx.privateTab(); return { reply: 'Onglet privé ouvert.' }; }
+  if (/nouvel onglet|nouvelle page|ouvre un onglet/.test(t)) { ctx.newTab(); return { reply: 'Nouvel onglet.' }; }
+  if (/ferme (l'|l |cet |cette |le )?(onglet|page)/.test(t)) { ctx.closeTab(); return { reply: 'Onglet fermé.' }; }
+  if (/onglet suivant/.test(t)) { ctx.cycle(1); return { reply: '' , silent: true }; }
+  if (/onglet precedent/.test(t)) { ctx.cycle(-1); return { reply: '', silent: true }; }
+  if (/^(retour|reviens|recule|page precedente|en arriere|precedent)/.test(t)) { ctx.back(); return { reply: '', silent: true }; }
+  if (/^(avance|page suivante|suivant)$/.test(t)) { ctx.forward(); return { reply: '', silent: true }; }
+  if (/^(actualise|recharge|rafraichi)/.test(t)) { ctx.reload(); return { reply: '', silent: true }; }
+  if (/tout en haut|en haut de la page/.test(t)) { ctx.scroll('top'); return { reply: '', silent: true }; }
+  if (/tout en bas|en bas de la page/.test(t)) { ctx.scroll('bottom'); return { reply: '', silent: true }; }
+  // ───── Contrôle du PC ─────
+  const pc = await pcCommand(t, ctx);
+  if (pc) return pc;
+
+  if (/^(descend|defile|plus bas|scroll)/.test(t)) { ctx.scroll('down'); return { reply: '', silent: true }; }
+  if (/^(monte|remonte|plus haut)/.test(t)) { ctx.scroll('up'); return { reply: '', silent: true }; }
+  if (/(zoom avant|agrandi|plus gros|zoome)/.test(t)) { ctx.zoom(1); return { reply: '', silent: true }; }
+  if (/(zoom arriere|retreci|plus petit|dezoome)/.test(t)) { ctx.zoom(-1); return { reply: '', silent: true }; }
+  if (/(zoom normal|taille normale)/.test(t)) { ctx.zoom(0); return { reply: '', silent: true }; }
+  if (/plein ecran/.test(t)) { ctx.fullscreen(); return { reply: '', silent: true }; }
+
+  // ───── Mode clair / sombre du site ─────
+  if (/(theme normal|couleurs normales|enleve le mode (clair|sombre)|desactive le mode (clair|sombre)|remets (le site|la page) normal)/.test(t)) {
+    return { reply: (await ctx.setScheme(null)) ? 'Le site retrouve son thème normal.' : "Je ne peux pas changer le thème de cette page." };
+  }
+  if (/(mode clair|theme clair|mode jour)/.test(t)) {
+    return { reply: (await ctx.setScheme('light')) ? 'Mode clair activé pour ce site.' : "Je ne peux pas changer le thème de cette page." };
+  }
+  if (/(mode sombre|theme sombre|mode nuit|mode noir)/.test(t)) {
+    return { reply: (await ctx.setScheme('dark')) ? 'Mode sombre activé pour ce site.' : "Je ne peux pas changer le thème de cette page." };
+  }
+
+  // ───── Lecture ─────
+  if (/^(lis|lire|lit)\b/.test(t)) {
+    const txt = await ctx.readPage();
+    return { reply: txt || "Je n'ai rien trouvé à lire sur cette page.", long: true };
+  }
+
+  // ───── Résumé de la page ─────
+  if (/(resume|resumer|fais (moi )?un resume|de quoi (ca )?parle|en bref)/.test(t) && /(page|article|site|ca|cette|ce texte|la video)?/.test(t) && ctx.summarize && /(resume|de quoi|en bref)/.test(t)) {
+    const sum = await ctx.summarize();
+    return { reply: sum || "Je n'arrive pas à lire cette page.", long: true };
+  }
+
+  // ───── Recherche ─────
+  if ((m = /^(?:cherche|recherche|trouve|google|trouve moi|cherche moi)\s+(.+)$/.exec(t))) {
+    const q = raw.replace(/^\s*(cherche|recherche|trouve|google)(\s*-?\s*moi)?\s+/i, '');
+    ctx.search(q);
+    return { reply: pickOne(['Voilà les résultats.', "C'est parti, voici ce que je trouve.", 'Je te mets les résultats.']) };
+  }
+
+  // ───── Ouvrir un site ─────
+  if ((m = /^(?:ouvre|ouvrir|ouvert|va sur|vas sur|aller sur|allez sur|emmene moi sur|lance|affiche|montre moi|direction)\s+(.+)$/.exec(t))) {
+    const target = m[1].replace(/^(le |la |les |l ')?(site|page|appli|application)( web| internet)?( officiel(le)?)?( de| du| des| d ')?( la| le| les| l ')?\s*/, '');
+    const url = resolveSite(target, ctx.shortcuts) || (ctx.findSite && await ctx.findSite(target));
+    if (url) { ctx.open(url); return { reply: pickOne(GO) }; }
+    ctx.search(m[1]);
+    return { reply: "Je n'ai pas trouvé le site exact, je te mets les résultats de recherche." };
+  }
+  const direct = resolveSite(t, ctx.shortcuts);
+  if (direct && t.split(' ').length <= 2 && SITES.some(([re]) => re.test(t))) { ctx.open(direct); return { reply: pickOne(GO) }; }
+
+  // Par défaut (comme Siri) : une phrase courte qui ressemble à une question → recherche web
+  if (t.split(' ').length <= 1 && !/^\d/.test(t)) return { reply: "Je n'ai pas bien saisi. Tu peux répéter ?", followUp: true };
+  ctx.search(raw);
+  return { reply: pickOne(["Voici ce que j'ai trouvé sur le web.", "J'ai trouvé ça sur le web.", 'Voilà ce que donne le web.']) };
+}
+
+// ───── PC : volume, luminosité, médias, applis, verrouillage ─────
+function amountIn(t) {
+  const m = /(?:a|de|sur)?\s*(\d{1,3}|zero|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|trente|quarante|cinquante|soixante|cent)\s*(?:%|pour ?cent|pourcent)?(?!\s*(?:min|sec|heure|h\b))/.exec(t);
+  if (!m) return null;
+  let n = numWord(m[1]);
+  // « soixante dix », « quatre vingt »
+  if (/soixante dix/.test(t)) n = 70; else if (/quatre vingt dix/.test(t)) n = 90; else if (/quatre vingt/.test(t)) n = 80;
+  return Number.isNaN(n) ? null : Math.max(0, Math.min(100, n));
+}
+const APP_NAMES = /(calculatrice|calculette|bloc notes|explorateur( de fichiers)?|mes fichiers|parametres|reglages|gestionnaire des taches|paint|terminal|invite de commandes|horloge|spotify|discord|steam|word|excel|powerpoint|outlook|teams|vlc|obs|epic games|battle ?net|minecraft|visual studio code|vs code|photoshop|blender|audacity|zoom)/;
+async function pcCommand(t, ctx) {
+  if (!ctx.pc) return null;
+  let m;
+  // Volume
+  const vol = /(volume|le son|du son|ton son|plus fort|moins fort|moins de bruit)/.test(t) && !/(son de la page|cet onglet|l ?'? ?onglet)/.test(t);
+  if (vol || /^(mute|coupe tout|silence complet)/.test(t)) {
+    if (/(coupe|mute|desactive|eteins|enleve) (le |du )?(son|volume)|^mute|^coupe tout/.test(t)) { await ctx.pc('mute', true); return { reply: 'Son coupé.' }; }
+    if (/(remets|reactive|rallume|retablis|active) (le )?son/.test(t) && amountIn(t) === null) { await ctx.pc('mute', false); return { reply: 'Le son est revenu.' }; }
+    const cur = (await ctx.pc('volume-get'))?.value ?? 50;
+    let target = amountIn(t);
+    const step = /(beaucoup|vraiment|a fond|grave)/.test(t) ? 25 : /(un (petit )?peu|legerement|un chouia)/.test(t) ? 6 : 12;
+    if (/(a fond|au maximum|au max)/.test(t)) target = 100;
+    else if (target === null && /(monte|augmente|plus fort|hausse|plus de son)/.test(t)) target = cur + step;
+    else if (target === null && /(baisse|diminue|moins fort|moins de bruit|descend)/.test(t)) target = cur - step;
+    else if (target === null && /(quel|combien|a combien|c ?'? ?est quoi|niveau)/.test(t)) return { reply: `Le volume est à ${cur} %.` };
+    if (target === null) return null;
+    target = Math.max(0, Math.min(100, Math.round(target)));
+    const r = await ctx.pc('volume-set', target);
+    return { reply: r?.ok === false ? "Je n'arrive pas à régler le volume." : `Volume à ${target} %.` };
+  }
+  // Luminosité
+  if (/(luminosite|lumiere de l ?'? ?ecran|ecran (plus|moins) (clair|lumineux|sombre)|eclaire (plus|moins))/.test(t)) {
+    const cur = (await ctx.pc('brightness-get'))?.value;
+    let target = amountIn(t);
+    if (/(a fond|au maximum|au max)/.test(t)) target = 100;
+    else if (target === null && /(monte|augmente|plus (clair|lumineux)|eclaire plus|hausse)/.test(t)) target = (cur ?? 50) + 20;
+    else if (target === null && /(baisse|diminue|moins (clair|lumineux)|plus sombre|eclaire moins|reduis)/.test(t)) target = (cur ?? 50) - 20;
+    else if (target === null && /(quel|combien|c ?'? ?est quoi|niveau|a combien)/.test(t)) return { reply: cur >= 0 ? `La luminosité est à ${cur} %.` : "Je ne peux pas lire la luminosité de cet écran." };
+    if (target === null) return null;
+    target = Math.max(5, Math.min(100, Math.round(target)));
+    const r = await ctx.pc('brightness-set', target);
+    return { reply: r?.ok ? `Luminosité à ${target} %.` : "Ton écran ne me laisse pas régler sa luminosité (sur un écran externe, il faut que le DDC/CI soit activé dans son menu)." };
+  }
+  // Musique / vidéo
+  if (/^(pause|mets (en )?pause|mets sur pause|stoppe la musique|arrete la musique|reprends|reprend|relance la musique|lecture|play)$/.test(t) || /(musique|chanson|morceau|piste|titre|video) (suivante?|precedente?)/.test(t) || /^(suivant|precedent|chanson d ?'? ?avant)$/.test(t)) {
+    const v = /(suivant)/.test(t) ? 'suivant' : /(precedent|d ?'? ?avant)/.test(t) ? 'precedent' : 'pause';
+    await ctx.pc('media', v);
+    return { reply: '', silent: true, done: v };
+  }
+  // Applications du PC
+  if ((m = /^(?:lance|ouvre|demarre|ouvrir|lancer)\s+(?:l ?'? ?appli(?:cation)?|le logiciel|le programme|le jeu)\s+(.+)$/.exec(t)) || ((m = /^(?:lance|ouvre|demarre)\s+(?:la |le |l ?'? ?|les )?(.+)$/.exec(t)) && APP_NAMES.test(m[1]) && !/(site|page)/.test(t))) {
+    const name = m[1].replace(/^(la|le|les|l ?'?)\s+/, '').replace(/^calculette$/, 'calculatrice').replace(/^mes fichiers$|^explorateur de fichiers$/, 'explorateur').replace(/^vs code$/, 'visual studio code').trim();
+    const r = await ctx.pc('app', name);
+    if (r?.ok) return { reply: pickOne(["C'est parti.", 'Je te lance ça.', 'Et voilà.']) };
+    return { reply: "Je ne trouve pas cette application sur ton PC. Tu veux que je cherche un site à la place ?", followUp: true };
+  }
+  // VPN du navigateur
+  if (/\b(vpn|v p n)\b/.test(t) || /(passe|navigue|surfe) (par|via|avec|sur) tor\b/.test(t)) {
+    if (/(desactive|coupe|arrete|enleve|eteins|stop)/.test(t)) { ctx.vpn?.('off'); return { reply: 'VPN coupé.' }; }
+    if (/(est ce que|il est|statut|etat|actif \?|ou en est)/.test(t) && !/(active|allume|mets|lance)/.test(t)) {
+      const s = ctx.vpn?.('status');
+      return { reply: s?.status === 'on' ? `Oui, le VPN est actif${s.loc ? ', avec une sortie ' + s.loc : ''}.` : 'Non, le VPN est désactivé.' };
+    }
+    const mode = /\btor\b/.test(t) ? 'tor' : /proton/.test(t) ? 'proton' : /warp|cloudflare/.test(t) ? 'warp' : 'on';
+    const r = ctx.vpn?.(mode);
+    if (r?.needFile) return { reply: "Pour Proton, il me faut d'abord un fichier WireGuard : clique sur le globe à côté du bouclier, puis « Ajouter un pays Proton VPN »." };
+    return { reply: mode === 'tor' ? "Je passe par Tor. Ça peut prendre une demi-minute, et ce sera plus lent." : "J'active le VPN, une seconde." };
+  }
+  if (/verrouille (l ?'? ?ordi|le pc|l ?'? ?ordinateur|la session|l ?'? ?ecran|tout)/.test(t)) { setTimeout(() => ctx.pc('lock'), 1200); return { reply: 'Je verrouille. À tout de suite !' }; }
+  if (/(batterie)/.test(t) && /(combien|reste|niveau|quel|charge|ou en est)/.test(t)) {
+    const b = await ctx.pc('battery');
+    if (!b?.ok) return { reply: "Je ne trouve pas de batterie sur ce PC." };
+    return { reply: `Il te reste ${b.value} % de batterie${b.charging ? ', et le PC est en charge' : ''}.` };
+  }
+  if (/(mets|passe) (le pc|l ?'? ?ordi|l ?'? ?ordinateur) en veille/.test(t)) { pending = 'sleep'; return { reply: 'Je mets le PC en veille ? Dis oui pour confirmer.', followUp: true }; }
+  return null;
+}
+
+// Actions demandées par l'IA (balises [VOLUME: …], [APPLI: …]…)
+async function weatherReply(city, when, ctx) {
+  const w = await ctx.weather(city, when);
+  if (w?.ask) { pending = 'weather'; return { reply: 'Pour quelle ville ?', followUp: true }; }
+  if (w?.notFound) return { reply: `Je ne trouve pas la ville « ${w.notFound} ». Tu peux répéter ?`, followUp: true, setPending: (pending = 'weather') };
+  if (w?.text) return { reply: w.text };
+  ctx.search('météo ' + (city || ''));
+  return { reply: "Je n'arrive pas à joindre le service météo, voici les résultats du web." };
+}
+
+// Phrases et préfixes envoyés au moteur hors ligne pour mieux les reconnaître
+function grammar(shortcuts) {
+  const sites = ['YouTube', 'Twitch', 'GitHub', 'Claude', 'Gmail', 'Google', 'Wikipédia', 'Netflix', 'Discord', 'Instagram', 'Spotify', 'Amazon', ...(shortcuts || []).map((s) => s.title)];
+  const phrases = new Set();
+  for (const s of sites) { phrases.add(`ouvre ${s}`); phrases.add(`va sur ${s}`); }
+  [
+    'nouvel onglet', "ferme l'onglet", 'onglet privé', 'onglet suivant', 'onglet précédent', 'retour', 'page suivante', 'actualise',
+    'descends', 'monte', 'tout en haut', 'tout en bas', 'zoom avant', 'zoom arrière', 'plein écran',
+    'quelle heure est-il', 'quel jour sommes-nous', 'mon prochain cours',
+    "quels cours aujourd'hui", 'quels cours demain', 'quels cours après-demain', "j'ai quoi demain", "j'ai quoi aujourd'hui",
+    ...DAY_NAMES.slice(1, 6).map((d) => `quels cours ${d}`),
+    'ouvre mes notes', 'ouvre le planning', "ouvre l'emploi du temps", 'mode clair', 'mode sombre', 'lis la page', 'lis la sélection',
+    'arrête', 'merci', 'bonjour', 'raconte-moi une blague', 'quelle est la météo', "qu'est-ce que tu sais faire",
+  ].forEach((p) => phrases.add(p));
+  return {
+    phrases: [...phrases],
+    prefixes: ['cherche', 'recherche', 'note que', 'rappelle-moi de', 'va sur', 'mets', 'météo à', 'qui est', "c'est quoi", "qu'est-ce que", 'parle-moi de', 'combien font', 'minuteur de', 'rappelle-moi dans'],
+  };
+}
+
+module.exports = { handle, grammar, coursesFor, norm };

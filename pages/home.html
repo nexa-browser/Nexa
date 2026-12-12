@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Nouvel onglet</title>
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="home.css">
+</head>
+<body>
+  <div id="wall" class="wall" aria-hidden="true"></div>
+  <main class="home">
+    <header class="hero">
+      <div class="meta"><span id="time">--:--</span><span class="sep"></span><span id="date"></span><span id="wx-sep" class="sep" hidden></span><button id="wx" class="wx" hidden title="Météo"></button></div>
+      <h1 id="greeting">&nbsp;</h1>
+    </header>
+
+    <form id="search" class="search" autocomplete="off">
+      <svg viewBox="0 0 24 24" class="s-ico"><circle cx="11" cy="11" r="6"/><path d="M19.5 19.5l-4.2-4.2"/></svg>
+      <input id="q" placeholder="Rechercher avec Brave ou saisir une adresse" spellcheck="false">
+      <kbd>Entrée</kbd>
+    </form>
+
+    <section id="private-info" class="private-info" hidden>
+      <svg viewBox="0 0 24 24"><path d="M3.5 11h17"/><path d="M6 11l1.6-5h8.8L18 11"/><circle cx="8" cy="15.5" r="2.6"/><circle cx="16" cy="15.5" r="2.6"/><path d="M10.6 15.5h2.8"/></svg>
+      <div>
+        <b>Navigation privée.</b> Ni historique, ni cookies, ni cache ne sont conservés ; tout disparaît à la fermeture du dernier onglet privé.
+        <span>Les sites visités et ton fournisseur d'accès peuvent toujours voir ton activité.</span>
+      </div>
+    </section>
+
+    <section id="shortcuts" class="shortcuts"></section>
+
+    <section id="workspace" class="workspace" hidden>
+      <a class="ws-card" href="nexa://notes/">
+        <span class="ws-ic"><svg viewBox="0 0 24 24"><rect x="5.5" y="3.5" width="13" height="17" rx="3"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg></span>
+        <span class="ws-body"><b>Bloc-notes</b><small id="ws-notes">Écrire, dessiner, surligner…</small></span>
+        <span class="ws-go">→</span>
+      </a>
+      <a class="ws-card" href="nexa://notes/?view=planning">
+        <span class="ws-ic"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span>
+        <span class="ws-body"><b>Planning</b><small id="ws-plan">Ton mois et ton emploi du temps</small></span>
+        <span class="ws-go">→</span>
+      </a>
+    </section>
+
+    <section id="facts-sec" class="block">
+      <div class="block-head">
+        <h2>À la une &amp; le saviez-vous&nbsp;?</h2>
+        <button id="shuffle" class="chip" title="D'autres anecdotes">
+          <svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4L19.5 8.8"/><path d="M19.5 4.3v4.5H15"/></svg>Autres
+        </button>
+      </div>
+      <div id="facts" class="facts"></div>
+    </section>
+
+    <section id="otd-sec" class="block" hidden>
+      <div class="block-head"><h2>Ce jour-là</h2></div>
+      <article id="otd" class="otd"></article>
+    </section>
+
+    <section id="bookmarks-sec" class="block" hidden>
+      <div class="block-head"><h2>Favoris</h2><a class="chip" href="nexa://bookmarks/">Tout voir</a></div>
+      <div id="bookmarks" class="bm-list"></div>
+    </section>
+
+    <footer id="stats" class="stats"></footer>
+  </main>
+
+  <a id="credit" class="credit" hidden target="_blank"></a>
+  <div class="mem-bar" id="mem-bar">
+  <button id="mem-btn" class="mem-btn" title="Endort les onglets inutilisés et arrête ce qui tourne pour rien">
+    <svg viewBox="0 0 24 24"><rect x="4.5" y="7" width="15" height="10" rx="2.5"/><path d="M8 7V5M12 7V5M16 7V5M8 19v-2M12 19v-2M16 19v-2"/><path d="M8.5 12h7"/></svg>
+    <span id="mem-txt">Mémoire</span><b id="mem-act">Libérer</b>
+  </button>
+  <button id="voice-btn" class="voice-btn" title="Assistant vocal">
+    <svg class="on" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>
+    <svg class="off" viewBox="0 0 24 24"><path d="M15 10.2V6.5a3 3 0 0 0-5.6-1.5M9 9v2.5a3 3 0 0 0 4.6 2.5"/><path d="M5.5 11.5a6.5 6.5 0 0 0 10.4 5.2M18.3 13.6c.1-.7.2-1.4.2-2.1M12 18v2.5"/><path d="M4 4l16 16"/></svg>
+  </button>
+  </div>
+  <button id="custom-btn" class="custom-btn" title="Personnaliser la page d'accueil">
+    <svg viewBox="0 0 24 24"><path d="M4.5 19.5c2.6 0 4.2-1.1 4.6-3.3.3-1.6 1.8-2.6 3.3-2.2l.4.1"/><path d="M12.9 14.2l6.4-8.6a1.6 1.6 0 0 0-2.3-2.2l-7.9 7.4"/><path d="M9.1 10.8c1.7.2 3 1.4 3.8 3.4"/></svg>
+    <span>Personnaliser</span>
+  </button>
+  <section id="custom" class="custom" hidden>
+    <div class="c-head"><h3>Personnaliser</h3><button id="custom-close" class="x" title="Fermer">×</button></div>
+    <nav class="c-tabs" id="c-tabs">
+      <button data-p="wall" class="sel">Fond</button><button data-p="home">Accueil</button><button data-p="sound">Sons</button><button data-p="voice">Assistant</button><button data-p="sys">Système</button>
+    </nav>
+
+    <div class="c-page" data-p="wall">
+      <div class="c-label" style="margin-top:0">Thème du navigateur</div>
+      <div class="seg" id="p-theme"><button data-v="dark">Sombre</button><button data-v="light">Clair</button><button data-v="system">Comme Windows</button></div>
+      <div class="c-label">Fond d'écran</div>
+      <div id="walls" class="walls"></div>
+      <div class="c-label">Réglages du fond</div>
+      <div class="c-row"><span>Assombrir</span><input id="w-dim" type="range" min="0" max="0.85" step="0.05"></div>
+      <div class="c-row"><span>Flou</span><input id="w-blur" type="range" min="0" max="24" step="1"></div>
+      <label class="c-row toggle"><span>Noir et blanc</span><input id="w-mono" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>Mouvement lent</span><input id="w-motion" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>Effet au curseur <small class="c-hint">sur n'importe quel fond</small></span><input id="p-sand" type="checkbox"><i></i></label>
+      <div id="sand-opts" class="sand-opts" hidden></div>
+    </div>
+
+    <div class="c-page" data-p="home" hidden>
+      <div class="c-label">Ton prénom</div>
+      <form id="name-form" class="city"><input id="p-name" class="field" placeholder="Aucun (facultatif)" maxlength="30" spellcheck="false"><button class="btn-main">OK</button></form>
+      <div class="c-msg" id="name-msg">Utilisé pour les salutations et par l'assistant.</div>
+      <div class="c-label">Sections</div>
+      <label class="c-row toggle"><span>« Le saviez-vous ? »</span><input id="p-facts" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>« Ce jour-là » (il y a… ans)</span><input id="p-otd" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>Cinématique au démarrage</span><input id="p-intro" type="checkbox"><i></i></label>
+      <div class="c-label">Météo</div>
+      <form id="city-form" class="city"><input id="city" class="field" placeholder="Ta ville (ex. Lyon)" spellcheck="false"><button class="btn-main">OK</button></form>
+      <div id="city-msg" class="c-msg"></div>
+    </div>
+
+    <div class="c-page" data-p="sound" hidden>
+      <label class="c-row toggle"><span>Bruitages</span><input id="p-sounds" type="checkbox"><i></i></label>
+      <div class="c-row"><span>Volume</span><input id="p-vol" type="range" min="0" max="1" step="0.05"></div>
+      <div class="c-label">Par action</div>
+      <div id="p-groups"></div>
+    </div>
+
+    <div class="c-page" data-p="voice" hidden>
+      <label class="c-row toggle"><span>Réveil par « Hey Nexa »</span><input id="p-wake" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>Transcription Whisper (locale)</span><input id="p-whisper" type="checkbox"><i></i></label>
+      <div class="c-msg" id="ai-msg"></div>
+    </div>
+
+    <div class="c-page" data-p="sys" hidden>
+      <div class="c-label">Mémoire maximale</div>
+      <div class="c-row"><span id="ram-val">Sans limite</span><input id="p-ram" type="range" min="0" max="16" step="1"></div>
+      <div class="c-msg" id="ram-msg"></div>
+      <div class="c-label">Sécurité et vie privée</div>
+      <label class="c-row toggle"><span>HTTPS d'abord <small class="c-hint">passe les sites en connexion chiffrée</small></span><input id="p-https" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>Nettoyer les liens <small class="c-hint">retire utm, fbclid, gclid… des adresses</small></span><input id="p-clean" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>Bloquer les sites dangereux <small class="c-hint">virus et hameçonnage, vérifié sur ton PC</small></span><input id="p-safe" type="checkbox"><i></i></label>
+      <label class="c-row toggle"><span>DNS chiffré <small class="c-hint">ton Wi-Fi ne voit plus les sites visités (Quad9)</small></span><input id="p-dns" type="checkbox"><i></i></label>
+      <div class="c-msg" id="sec-msg"></div>
+      <div class="c-label">Stockage</div>
+      <div class="c-row"><span id="disk-val">…</span><button id="disk-clean" class="btn-ghost small">Vider le cache</button></div>
+      <div class="c-msg" id="disk-msg">Le cache garde des morceaux de sites pour les ouvrir plus vite. Il est plafonné et nettoyé tout seul ; le vider ne te déconnecte de rien.</div>
+      <div class="c-msg" id="ver-msg"></div>
+    </div>
+  </section>
+
+  <dialog id="add-dialog" class="dialog">
+    <form method="dialog" id="add-form">
+      <h3>Nouveau raccourci</h3>
+      <input id="add-title" class="field" placeholder="Nom (ex. Netflix)" maxlength="30">
+      <input id="add-url" class="field" placeholder="Adresse (ex. netflix.com)" required>
+      <div class="actions">
+        <button type="button" class="btn-ghost" id="add-cancel">Annuler</button>
+        <button type="submit" class="btn-main">Ajouter</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="sfx.js"></script>
+  <script src="wallpaper.js"></script>
+  <script src="facts.js"></script>
+  <script src="timetable-utils.js"></script>
+  <script src="home.js"></script>
+</body>
+</html>

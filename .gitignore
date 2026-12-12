@@ -1,0 +1,10 @@
+node_modules/
+release/
+vendor-mac/
+vendor-linux/
+build-info.json
+# trop gros pour Git : la compilation automatique les télécharge (scripts/fetch-vendor.js)
+vendor/models/
+vendor/piper/*.onnx
+private/
+.claude/

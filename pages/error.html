@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Erreur de chargement</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .wrap { min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 24px; }
+    .card { max-width: 560px; padding: 44px 40px 36px; border-radius: 32px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+    .glyph { font: italic 400 88px/1 var(--serif); color: var(--text-2); margin-bottom: 12px; }
+    h1 { margin: 0 0 12px; font: 400 36px/1.1 var(--serif); }
+    p { color: var(--text-2); margin: 0 auto 8px; }
+    code { font-size: 12px; color: var(--text-3); }
+    .actions { margin-top: 26px; display: flex; gap: 10px; justify-content: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap"><div class="card">
+    <div class="glyph">Oups.</div>
+    <h1 id="title">Impossible d'accéder à ce site</h1>
+    <p id="msg"></p>
+    <p><code id="code"></code></p>
+    <div class="actions">
+      <button id="retry" class="btn-main">Réessayer</button>
+      <button id="search" class="btn-ghost">Rechercher avec Brave</button>
+    </div>
+  </div></div>
+  <script>
+    const p = new URLSearchParams(location.search);
+    const url = p.get('u') || '';
+    const desc = p.get('d') || '';
+    const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let host = url; try { host = new URL(url).hostname; } catch {}
+    const rawHost = host;
+    host = esc(host);
+    const msgs = {
+      ERR_NAME_NOT_RESOLVED: `L'adresse de <b>${host}</b> est introuvable. Vérifie l'orthographe.`,
+      ERR_INTERNET_DISCONNECTED: 'Tu n\'es pas connecté(e) à Internet.',
+      ERR_CONNECTION_REFUSED: `<b>${host}</b> a refusé la connexion.`,
+      ERR_CONNECTION_TIMED_OUT: `<b>${host}</b> met trop de temps à répondre.`,
+      ERR_CONNECTION_RESET: 'La connexion a été réinitialisée.',
+      ERR_CERT_AUTHORITY_INVALID: 'Le certificat de sécurité de ce site n\'est pas fiable.',
+      ERR_BLOCKED_BY_CLIENT: 'Cette page a été bloquée par le bloqueur de pubs de Nexa.',
+    };
+    const key = desc.replace(/^net::/, '');
+    if (key.startsWith('CRASH_')) {
+      document.getElementById('title').textContent = 'Oups, la page a planté';
+      document.getElementById('msg').textContent = 'Le processus de la page s\'est arrêté de façon inattendue.';
+    } else {
+      document.getElementById('msg').innerHTML = (msgs[key] || `Nexa n'a pas pu charger <b>${host}</b>.`);
+    }
+    document.getElementById('code').textContent = key;
+    document.getElementById('retry').onclick = () => { if (/^https?:/i.test(url)) location.replace(url); };
+    document.getElementById('search').onclick = () => { location.href = 'https://search.brave.com/search?q=' + encodeURIComponent(rawHost); };
+  </script>
+</body>
+</html>

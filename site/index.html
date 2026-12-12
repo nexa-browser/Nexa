@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Nexa, le navigateur</title>
+<meta name="claude:search" content="Page de présentation du navigateur Nexa : une fenêtre de navigateur interactive en guise d'illustration, des démonstrations à manipuler (sable au curseur, nettoyage des liens, orbe de l'assistant, onglets qui s'endorment) et une zone de téléchargement pour Windows, macOS et Linux. Design sombre en niveaux de gris, coins arrondis. Site vitrine, landing page.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Nexa : un navigateur léger, discret et rapide. Bloqueur de pubs invisible, onglets qui s'endorment, assistant vocal, extensions Chrome.">
+<link rel="icon" href="assets/logo.svg">
+<style>
+@font-face{font-family:Inter;src:url(assets/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Serif;src:url(assets/serif.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Serif;src:url(assets/serif-italic.woff2) format("woff2");font-style:italic;font-display:swap}
+:root{color-scheme:dark;--bg:#0b0b0c;--bg1:#121214;--bg2:#18181b;--bg3:#202024;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--ink:#ececee;--ink2:#b4b4ba;--ink3:#7a7a80;--hi:#ffffff;--sans:Inter,"Segoe UI",system-ui,sans-serif;--serif:Serif,"Instrument Serif",Georgia,serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased;overflow-x:clip}
+img,svg,canvas{max-width:100%}
+a{color:inherit}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid #d8d8dc;outline-offset:3px;border-radius:10px}
+.band{padding-block:clamp(56px,8vw,120px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:var(--serif);font-weight:400;letter-spacing:-.015em;line-height:1.05;margin:0;color:var(--hi)}
+h1{font-size:clamp(44px,7vw,92px)}
+h2{font-size:clamp(34px,4.6vw,56px)}
+h2 em,h1 em{font-style:italic;color:var(--ink2)}
+h3{font-size:18px;font-weight:600;margin:0;color:var(--hi);letter-spacing:-.01em}
+p{margin:0}
+.lead{font-size:clamp(17px,1.5vw,19px);color:var(--ink2);max-width:58ch}
+.small{font-size:13px;color:var(--ink3)}
+
+/* barre du haut */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:20px;padding:12px max(5vw,16px);background:rgba(11,11,12,.72);backdrop-filter:blur(18px);border-bottom:1px solid transparent;transition:border-color .3s}
+.top.scrolled{border-color:var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.01em;text-decoration:none;font-size:17px}
+.brand img{width:30px;height:30px}
+.top nav{display:flex;gap:4px;margin-left:auto}
+.top nav a{text-decoration:none;color:var(--ink2);font-size:14px;padding:10px 12px;border-radius:12px;transition:background .2s,color .2s}
+.top nav a:hover{background:var(--bg2);color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:0 20px;border-radius:23px;border:0;cursor:pointer;text-decoration:none;font-weight:600;font-size:15px;transition:transform .15s,background .2s,box-shadow .2s}
+.btn:active{transform:scale(.97)}
+.btn.main{background:#f2f2f4;color:#0b0b0c;box-shadow:0 10px 30px rgba(255,255,255,.08)}
+.btn.main:hover{background:#fff;box-shadow:0 14px 40px rgba(255,255,255,.14)}
+.btn.ghost{background:var(--bg2);box-shadow:inset 0 0 0 1px var(--line)}
+.btn.ghost:hover{background:var(--bg3)}
+.btn svg{width:18px;height:18px}
+@media(max-width:760px){.top nav{display:none}.top .btn{margin-left:auto;min-height:40px;padding:0 16px;font-size:14px}}
+
+/* héros */
+.hero{padding-top:clamp(36px,6vw,72px);padding-bottom:40px;text-align:center;position:relative;overflow:hidden}
+.hero .lead{margin:22px auto 0}
+.hero .cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.hero .note{margin-top:14px}
+.glow{position:absolute;inset:-20% -10% auto;height:70%;background:radial-gradient(50% 60% at 50% 0%,rgba(255,255,255,.08),transparent 70%);pointer-events:none}
+
+/* la fenêtre Nexa (illustration interactive) */
+.stage{max-width:1180px;margin:48px auto 0;perspective:1800px}
+.win{position:relative;border-radius:18px;background:#0c0c0d;box-shadow:0 0 0 1px var(--line2),0 40px 120px rgba(0,0,0,.7),0 0 0 10px rgba(255,255,255,.015);overflow:hidden;text-align:left;transform:rotateX(6deg);transform-origin:50% 0;transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+.stage.in .win{transform:none}
+.strip{height:44px;display:flex;align-items:center;gap:4px;padding:0 120px 0 10px;user-select:none}
+.strip .logo{width:30px;display:grid;place-items:center;color:var(--ink2)}
+.strip .logo svg{width:15px;height:15px}
+.tabs{display:flex;gap:4px;flex:0 1 auto;position:relative}
+.tab{position:relative;height:32px;width:184px;flex:0 1 184px;display:flex;align-items:center;gap:8px;padding:0 8px 0 11px;border-radius:11px;color:var(--ink3);font-size:12.5px;cursor:grab;transition:background .15s,color .15s,opacity .3s;touch-action:none}
+.tab:hover{background:var(--bg1);color:var(--ink2)}
+.tab.on{background:var(--bg3);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.35)}
+.tab.lift{z-index:3;cursor:grabbing;box-shadow:inset 0 0 0 1px var(--line),0 8px 22px rgba(0,0,0,.5);background:var(--bg3);color:var(--ink)}
+.tab.slide{transition:transform .2s cubic-bezier(.2,.8,.2,1),background .15s}
+.tab .fav{width:16px;height:16px;border-radius:5px;flex:none;display:grid;place-items:center;font-size:9px;font-weight:800;color:#fff}
+.tab .t{flex:1;white-space:nowrap;overflow:hidden;mask-image:linear-gradient(90deg,#000 80%,transparent)}
+.tab.zz .fav,.tab.zz .t{opacity:.45}
+.tab .zzz{font-size:10px;color:var(--ink3);display:none}
+.tab.zz .zzz{display:block}
+.plus{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;color:var(--ink3);cursor:pointer;border:0;background:none}
+.plus:hover{background:var(--bg2);color:var(--ink)}
+.ctl{position:absolute;right:0;top:0;height:44px;display:flex}
+.ctl i{width:40px;display:grid;place-items:center;color:var(--ink3);font-style:normal;font-size:13px}
+.bar{height:48px;display:flex;align-items:center;gap:6px;padding:0 10px}
+.ib{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--ink2);border:0;background:none;cursor:pointer;flex:none}
+.ib:hover{background:var(--bg2);color:var(--ink)}
+.ib svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.addr{flex:1;height:36px;border-radius:18px;background:var(--bg1);box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--ink);font-size:13.5px;overflow:hidden}
+.addr .lock{width:14px;height:14px;color:var(--ink3);flex:none}
+.addr span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shield{position:relative}
+.shield b{position:absolute;right:1px;top:1px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#e8e8ec;color:#0b0b0c;font-size:9.5px;display:grid;place-items:center;font-weight:700}
+.page{position:relative;margin:0 8px 8px;border-radius:14px;overflow:hidden;height:clamp(360px,46vw,560px);background:#121213}
+.page canvas{position:absolute;inset:0;width:100%;height:100%}
+.home{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:22px;pointer-events:none}
+.home>*{pointer-events:auto}
+.meta{display:inline-flex;gap:10px;align-items:center;height:28px;padding:0 13px;border-radius:14px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.home h4{margin:0;font:400 clamp(30px,4.2vw,54px)/1.05 var(--serif);color:var(--hi);text-align:center}
+.search{width:min(560px,100%);height:50px;border-radius:25px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:12px;padding:0 18px;color:var(--ink3);font-size:14px}
+.search input{flex:1;background:none;border:0;outline:0;color:var(--ink);font:inherit;font-size:16px}
+.tiles{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.tile{width:84px;height:84px;border-radius:20px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:11.5px;color:var(--ink2);cursor:pointer;transition:transform .18s,background .2s;border:0}
+.tile:hover{transform:translateY(-3px);background:rgba(255,255,255,.07)}
+.tile i{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:13px;color:#fff}
+.pills{position:absolute;left:14px;bottom:14px;display:flex;gap:8px;align-items:center}
+.pill{height:34px;border-radius:17px;background:rgba(18,18,20,.8);backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:8px;padding:0 5px 0 12px;font-size:12px;color:var(--ink2);border:0;cursor:pointer}
+.pill b{height:24px;padding:0 10px;border-radius:12px;background:var(--bg3);color:var(--ink);display:grid;place-items:center;font-size:11.5px;transition:background .2s,color .2s}
+.pill:hover b{background:#e8e8ec;color:#0b0b0c}
+.round{width:34px;padding:0;justify-content:center}
+.round svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.round .off,.round.muted .on{display:none}.round.muted .off{display:block}
+.round.muted{color:var(--ink3)}
+.hint{position:absolute;right:14px;bottom:14px;font-size:11.5px;color:var(--ink3);background:rgba(18,18,20,.7);padding:7px 11px;border-radius:11px;box-shadow:inset 0 0 0 1px var(--line);transition:opacity .4s}
+.pal{position:absolute;left:50%;top:16%;width:min(520px,calc(100% - 28px));transform:translateX(-50%) scale(.97);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;background:#1b1b1d;border-radius:20px;box-shadow:0 0 0 1px var(--line2),0 30px 80px rgba(0,0,0,.6);overflow:hidden;z-index:5}
+.pal.open{opacity:1;transform:translateX(-50%);pointer-events:auto}
+.pal input{width:100%;height:52px;background:none;border:0;border-bottom:1px solid var(--line);outline:0;padding:0 18px;color:var(--ink);font:inherit;font-size:16px}
+.pal ul{list-style:none;margin:0;padding:6px;max-height:260px;overflow:auto}
+.pal li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;font-size:14px;color:var(--ink2);cursor:pointer}
+.pal li.sel{background:var(--bg3);color:var(--ink)}
+.pal kbd{font:12px var(--sans);color:var(--ink3)}
+.toast{position:absolute;left:50%;top:14px;transform:translate(-50%,-10px);opacity:0;background:#232327;color:var(--ink);font-size:13px;padding:9px 14px;border-radius:13px;box-shadow:0 0 0 1px var(--line2),0 12px 30px rgba(0,0,0,.5);transition:opacity .2s,transform .2s;pointer-events:none;z-index:6;white-space:nowrap}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.site{position:absolute;inset:0;padding:clamp(16px,3vw,34px);display:none;grid-template-columns:minmax(0,1fr) minmax(0,.42fr);gap:20px;align-content:start;animation:rise .35s cubic-bezier(.2,.8,.2,1)}
+.page.web .site{display:grid}.page.web .home,.page.web .pills{display:none}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+.player{position:relative;aspect-ratio:16/9;border-radius:16px;background:linear-gradient(135deg,var(--sc) 0%,#141416 75%);display:grid;place-items:center;overflow:hidden}
+.player::after{content:"";position:absolute;inset:0;background:radial-gradient(60% 70% at 30% 20%,rgba(255,255,255,.18),transparent 60%)}
+.play{width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:1}
+.play::before{content:"";border-left:20px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent;margin-left:5px}
+.adx{position:absolute;left:12px;top:12px;z-index:1;font-size:11.5px;padding:5px 10px;border-radius:10px;background:rgba(0,0,0,.55);color:#fff;backdrop-filter:blur(6px)}
+.sk{height:12px;border-radius:6px;background:rgba(255,255,255,.07);margin-top:12px}
+.site h5{margin:16px 0 0;font:600 18px/1.2 var(--sans);color:var(--ink)}
+.side{display:flex;flex-direction:column;gap:12px}
+.side div{display:grid;grid-template-columns:42% 1fr;gap:10px;align-items:start}
+.side i{aspect-ratio:16/9;border-radius:9px;background:linear-gradient(135deg,rgba(255,255,255,.1),rgba(255,255,255,.03))}
+.side b{display:block;height:10px;border-radius:5px;background:rgba(255,255,255,.08);margin-top:4px}
+.side b+b{width:60%}
+.page.light .player{background:linear-gradient(135deg,var(--sc),#cfcfd4 80%)}.page.light .sk,.page.light .side b{background:rgba(0,0,0,.08)}.page.light .site h5{color:#141416}
+@media(max-width:760px){.site{grid-template-columns:minmax(0,1fr)}.side{display:none}}
+.page.light{background:#eeeef0}.page.light .home h4{color:#141416}.page.light .meta,.page.light .search,.page.light .tile{background:rgba(0,0,0,.04);color:#4a4a50}
+@media(max-width:760px){.strip{padding-right:10px}.ctl,.bar .opt{display:none}.tab{width:120px}.tile{width:68px;height:68px}.hint{display:none}}
+@media(max-width:480px){.tiles .tile:nth-child(n+4){display:none}.pills .pill span{display:none}.tab{width:96px;padding:0 6px}.tab:nth-child(n+4){display:none}.page{height:400px}.home{justify-content:flex-start;padding-top:36px}}
+
+/* bandes de contenu */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(28px,5vw,72px);align-items:center}
+.split.rev{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.split.rev .txt{order:2}
+@media(max-width:900px){.split,.split.rev{grid-template-columns:minmax(0,1fr)}.split.rev .txt{order:0}}
+.txt h2{margin-bottom:18px}
+.txt .lead{margin-bottom:22px}
+.facts{display:flex;gap:28px;flex-wrap:wrap;margin-top:26px}
+.facts div{display:flex;flex-direction:column}
+.facts strong{font:400 clamp(34px,4vw,48px)/1 var(--serif);color:var(--hi)}
+.facts span{font-size:13px;color:var(--ink3);margin-top:6px}
+.card{background:var(--bg1);border-radius:26px;box-shadow:inset 0 0 0 1px var(--line);padding:clamp(18px,2.6vw,30px)}
+
+/* démo mémoire */
+.mem-rows{display:flex;flex-direction:column;gap:8px;margin-top:18px}
+.mrow{display:grid;grid-template-columns:110px minmax(0,1fr) 64px;align-items:center;gap:12px;font-size:13.5px;color:var(--ink2)}
+.mtrack{height:12px;border-radius:6px;background:var(--bg3);overflow:hidden}
+.mtrack i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#8e8e94,#e6e6ea);transition:width .7s cubic-bezier(.2,.8,.2,1)}
+.mrow.zz{color:var(--ink3)}
+.mrow.zz .mtrack i{background:#3a3a40}
+.mrow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.mtotal{display:flex;align-items:baseline;justify-content:space-between;margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.mtotal strong{font:400 44px/1 var(--serif);color:var(--hi);font-variant-numeric:tabular-nums}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.chip{min-height:44px;padding:0 16px;border-radius:22px;border:0;background:var(--bg3);color:var(--ink);cursor:pointer;font-size:14px;font-weight:550;display:inline-flex;align-items:center;gap:8px;transition:background .2s,transform .12s}
+.chip:hover{background:#2a2a2f}.chip:active{transform:scale(.97)}
+.chip.on{background:#ececee;color:#0b0b0c}
+
+/* démo liens */
+.cleaner label{display:block;font-size:13px;color:var(--ink3);margin-bottom:8px}
+.cleaner input{width:100%;height:50px;border-radius:16px;border:0;background:var(--bg2);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-size:16px;padding:0 16px;outline:0}
+.cleaner input:focus{box-shadow:inset 0 0 0 1px var(--line2),0 0 0 4px rgba(255,255,255,.05)}
+.out{margin-top:16px;padding:16px;border-radius:16px;background:var(--bg2);font-size:14.5px;overflow-wrap:anywhere;line-height:1.6;min-height:56px}
+.out s{color:var(--ink3);text-decoration-color:rgba(255,255,255,.35)}
+.out ins{text-decoration:none;color:var(--hi)}
+.removed{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.removed span{font-size:12px;padding:5px 10px;border-radius:10px;background:var(--bg3);color:var(--ink2)}
+.examples{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.examples button{min-height:44px;padding:0 14px;border-radius:14px;border:0;background:var(--bg2);color:var(--ink2);cursor:pointer;font-size:13px;box-shadow:inset 0 0 0 1px var(--line)}
+.examples button:hover{color:var(--ink);background:var(--bg3)}
+
+/* assistant */
+.assist{display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center}
+.orbbox{position:relative;width:min(300px,70vw);aspect-ratio:1;cursor:pointer;border-radius:50%}
+.orbbox canvas{width:100%;height:100%}
+.bubble{width:min(520px,100%);background:linear-gradient(180deg,#1a1a1c,#141416);border-radius:28px;box-shadow:inset 0 0 0 1px var(--line);padding:18px 22px;text-align:left;min-height:120px}
+.bubble .st{display:inline-flex;align-items:center;gap:7px;height:24px;padding:0 10px;border-radius:12px;background:var(--bg3);font-size:11.5px;font-weight:600;color:var(--ink2)}
+.bubble .heard{margin-top:8px;font:italic 400 24px/1.2 var(--serif);color:var(--hi);min-height:29px}
+.bubble .reply{margin-top:6px;font-size:15px;color:var(--ink2);min-height:24px}
+.asks{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+
+/* grille des fonctions */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:40px}
+.feat{position:relative;background:var(--bg1);border-radius:24px;box-shadow:inset 0 0 0 1px var(--line);padding:24px;overflow:hidden;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+.feat::before{content:"";position:absolute;inset:0;background:radial-gradient(300px circle at var(--x,50%) var(--y,0%),rgba(255,255,255,.07),transparent 60%);opacity:0;transition:opacity .3s;pointer-events:none}
+.feat:hover{transform:translateY(-4px);box-shadow:inset 0 0 0 1px var(--line2),0 20px 50px rgba(0,0,0,.4)}
+.feat:hover::before{opacity:1}
+.feat .ic{width:44px;height:44px;border-radius:14px;background:var(--bg3);display:grid;place-items:center;margin-bottom:18px;color:var(--ink)}
+.feat .ic svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.feat p{margin-top:8px;font-size:14.5px;color:var(--ink2)}
+
+/* téléchargement */
+.dl{background:linear-gradient(180deg,var(--bg) 0,#101012 100%)}
+.oses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:40px}
+@media(max-width:860px){.oses{grid-template-columns:minmax(0,1fr)}}
+.os{position:relative;background:var(--bg1);border-radius:28px;box-shadow:inset 0 0 0 1px var(--line);padding:28px;display:flex;flex-direction:column;gap:14px;transition:box-shadow .3s,transform .3s}
+.os.mine{box-shadow:inset 0 0 0 1px var(--line2),0 0 0 1px rgba(255,255,255,.18),0 30px 80px rgba(0,0,0,.45);transform:translateY(-4px)}
+.os .badge{position:absolute;top:22px;right:22px;font-size:11.5px;font-weight:600;padding:5px 10px;border-radius:10px;background:#ececee;color:#0b0b0c;display:none}
+.os.mine .badge{display:block}
+.os .logo{width:48px;height:48px;border-radius:15px;background:var(--bg3);display:grid;place-items:center}
+.os .logo svg{width:24px;height:24px;fill:var(--ink)}
+.os h3{font-size:22px}
+.os .spec{font-size:13.5px;color:var(--ink3)}
+.os ol{margin:0;padding-left:18px;font-size:14px;color:var(--ink2);display:flex;flex-direction:column;gap:6px}
+.os .btn{margin-top:auto;width:100%}
+.os .btn[aria-disabled=true]{background:var(--bg3);color:var(--ink3);box-shadow:none;cursor:default;pointer-events:none}
+.os .alt{align-self:center;font-size:13.5px;color:var(--ink2);padding:10px;text-decoration:underline;text-underline-offset:3px}
+.os .alt:hover{color:var(--ink)}
+.os code{font:12.5px ui-monospace,Consolas,monospace;background:var(--bg2);padding:2px 6px;border-radius:6px;color:var(--ink)}
+footer{padding:40px max(5vw,16px) 56px;border-top:1px solid var(--line);color:var(--ink3);font-size:13.5px}
+footer .wrap{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.reveal{opacity:1}
+.js .reveal{opacity:0;transform:translateY(18px);transition:opacity .8s,transform .8s cubic-bezier(.2,.8,.2,1)}
+.js .reveal.seen{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}.win{transform:none}.js .reveal{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<header class="top" id="top">
+  <a class="brand" href="#"><img src="assets/logo.svg" alt="">Nexa</a>
+  <nav>
+    <a href="#leger">Légèreté</a><a href="#discret">Vie privée</a><a href="#assistant">Assistant</a><a href="#tout">Fonctions</a>
+  </nav>
+  <a class="btn main" href="#telecharger">Télécharger</a>
+</header>
+
+<main>
+<section class="band hero">
+  <div class="glow"></div>
+  <div class="wrap">
+    <h1>Le web, <em>sans le bruit.</em></h1>
+    <p class="lead">Nexa est un navigateur sobre et rapide : pubs et traqueurs disparaissent sans qu'on les remarque, les onglets oubliés s'endorment, et un assistant vocal répond quand on l'appelle.</p>
+    <div class="cta">
+      <a class="btn main" id="hero-dl" href="#telecharger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Télécharger Nexa</span></a>
+      <a class="btn ghost" href="#leger">Voir ce qu'il fait</a>
+    </div>
+    <p class="note small" id="hero-note">Gratuit · Windows, macOS et Linux</p>
+
+    <div class="stage" id="stage">
+      <div class="win" id="win">
+        <div class="strip">
+          <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17.5V8.2l9.2 9V9.4"/><circle cx="16.4" cy="7" r="2.5" fill="currentColor" stroke="none"/></svg></div>
+          <div class="tabs" id="tabs"></div>
+          <button class="plus" id="plus" aria-label="Nouvel onglet">+</button>
+          <div class="ctl" aria-hidden="true"><i>–</i><i>▢</i><i>✕</i></div>
+        </div>
+        <div class="bar">
+          <button class="ib" aria-label="Précédent"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="ib opt" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="ib" id="reload" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-4.9M19 4v4h-4"/></svg></button>
+          <div class="addr"><svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span id="url">nexa://accueil</span></div>
+          <button class="ib" id="sun" aria-label="Mode clair ou sombre pour ce site"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg></button>
+          <button class="ib opt" aria-label="Extensions"><svg viewBox="0 0 24 24"><path d="M9.5 4.5a2 2 0 0 1 4 0V6h3.2c.7 0 1.3.6 1.3 1.3v3.2h-1.5a2 2 0 0 0 0 4H18v3.2c0 .7-.6 1.3-1.3 1.3h-3.2v-1.5a2 2 0 0 0-4 0V19H6.3c-.7 0-1.3-.6-1.3-1.3v-3.2h1.5a2 2 0 0 0 0-4H5V7.3C5 6.6 5.6 6 6.3 6h3.2z"/></svg></button>
+          <button class="ib shield" id="shield" aria-label="Pubs bloquées"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><b id="blocked">0</b></button>
+          <button class="ib" id="palbtn" aria-label="Palette de commandes (Ctrl+K)"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg></button>
+        </div>
+        <div class="page" id="page">
+          <canvas id="sand"></canvas>
+          <div class="home">
+            <div class="meta"><span id="clock">--:--</span>·<span id="today"></span></div>
+            <h4 id="greet">Le web t'attend.</h4>
+            <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" placeholder="Rechercher avec Brave ou saisir une adresse" aria-label="Recherche"></label>
+            <div class="tiles" id="tiles"></div>
+          </div>
+          <div class="site" aria-hidden="true">
+            <div><div class="player" id="player"><span class="adx" id="adx"></span><span class="play"></span></div><h5 id="stitle"></h5><div class="sk" style="width:70%"></div><div class="sk" style="width:45%"></div></div>
+            <div class="side"><div><i></i><span><b></b><b></b></span></div><div><i></i><span><b></b><b></b></span></div><div><i></i><span><b></b><b></b></span></div><div><i></i><span><b></b><b></b></span></div></div>
+          </div>
+          <div class="pills">
+            <button class="pill" id="free"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4.5" y="7" width="15" height="10" rx="2.5"/><path d="M8 7V5M12 7V5M16 7V5M8 19v-2M12 19v-2M16 19v-2"/></svg><span id="memtxt">Nexa utilise 612 Mo</span><b id="memact">Libérer</b></button>
+            <button class="pill round" id="micbtn" aria-label="Couper l'assistant vocal"><svg class="on" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg><svg class="off" viewBox="0 0 24 24"><path d="M15 10.2V6.5a3 3 0 0 0-5.6-1.5M9 9v2.5a3 3 0 0 0 4.6 2.5"/><path d="M5.5 11.5a6.5 6.5 0 0 0 10.4 5.2M18.3 13.6c.1-.7.2-1.4.2-2.1M12 18v2.5"/><path d="M4 4l16 16"/></svg></button>
+          </div>
+          <div class="hint" id="hint">Bouge la souris : du sable. Glisse les onglets. Ctrl+K.</div>
+          <div class="pal" id="pal" role="dialog" aria-label="Palette de commandes">
+            <input id="palq" placeholder="Que veux-tu faire ?" aria-label="Commande">
+            <ul id="pall"></ul>
+          </div>
+          <div class="toast" id="toast"></div>
+        </div>
+      </div>
+    </div>
+    <p class="small" style="margin-top:18px">Cette fenêtre est une démonstration : tout y réagit comme dans Nexa.</p>
+  </div>
+</section>
+
+<section class="band" id="leger">
+  <div class="wrap split">
+    <div class="txt reveal">
+      <h2>Léger, <em>même avec vingt onglets.</em></h2>
+      <p class="lead">Un onglet que tu n'as pas regardé depuis dix minutes s'endort et ne prend plus de mémoire. Si Windows commence à manquer de place, Nexa les endort plus tôt. Un clic, et la page revient là où tu l'avais laissée. Les onglets qui jouent du son ne s'endorment jamais.</p>
+      <div class="facts">
+        <div><strong>0 Mo</strong><span>pour un onglet endormi</span></div>
+        <div><strong>≈ 350 Mo</strong><span>rendus en coupant l'assistant vocal</span></div>
+        <div><strong>200 Mo</strong><span>de cache web au maximum</span></div>
+      </div>
+    </div>
+    <div class="card reveal">
+      <h3>Essaie : tes onglets, avant et après</h3>
+      <p class="small" style="margin-top:6px">Valeurs d'exemple, du même ordre que celles du Gestionnaire des tâches.</p>
+      <div class="mem-rows" id="mrows"></div>
+      <div class="controls">
+        <button class="chip" id="m-sleep">Endormir les onglets inutilisés</button>
+        <button class="chip" id="m-voice">Couper l'assistant vocal</button>
+        <button class="chip" id="m-reset">Tout réveiller</button>
+      </div>
+      <div class="mtotal"><span class="small">Mémoire utilisée par Nexa</span><strong id="mtotal">0 Mo</strong></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="discret" style="background:var(--bg1)">
+  <div class="wrap split rev">
+    <div class="txt reveal">
+      <h2>Ni pubs, <em>ni pisteurs.</em></h2>
+      <p class="lead">Le bloqueur travaille en silence : les sites ne voient pas qu'il est là. Les liens partagés perdent leurs marqueurs de suivi, les sites passent en HTTPS d'eux-mêmes, le DNS est chiffré et les adresses d'hameçonnage connues sont arrêtées avant même de charger.</p>
+      <div class="facts">
+        <div><strong>36 000+</strong><span>sites malveillants reconnus, listes mises à jour toutes les 12 h</span></div>
+      </div>
+    </div>
+    <div class="card cleaner reveal">
+      <h3>Colle un lien, regarde-le se nettoyer</h3>
+      <label for="link" style="margin-top:16px">Lien à nettoyer</label>
+      <input id="link" spellcheck="false" autocomplete="off">
+      <div class="out" id="clean"></div>
+      <div class="removed" id="removed"></div>
+      <div class="examples" id="ex"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="assistant">
+  <div class="wrap">
+    <div class="assist">
+      <div class="reveal" style="max-width:720px">
+        <h2>Un assistant <em>qui écoute vraiment.</em></h2>
+        <p class="lead" style="margin:18px auto 0">Dis « Hey Nexa », puis demande l'heure, la météo, un résumé de la page, d'ouvrir YouTube ou de baisser le son. La reconnaissance vocale tourne sur ton ordinateur, pas dans un nuage. Tu n'en veux pas ? Un clic sur le micro de l'accueil et il disparaît.</p>
+      </div>
+      <div class="orbbox reveal" id="orbbox" role="button" tabindex="0" aria-label="Faire parler l'orbe"><canvas id="orb"></canvas></div>
+      <div class="bubble reveal" aria-live="polite">
+        <span class="st" id="ast">Nexa</span>
+        <div class="heard" id="aheard">Touche l'orbe ou choisis une question.</div>
+        <div class="reply" id="areply"></div>
+      </div>
+      <div class="asks" id="asks"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="tout" style="background:var(--bg1)">
+  <div class="wrap">
+    <div class="reveal" style="max-width:760px">
+      <h2>Tout ce qu'il faut, <em>rien de trop.</em></h2>
+      <p class="lead" style="margin-top:18px">Les bonnes idées des grands navigateurs, rangées sans encombrer la barre.</p>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+</section>
+
+<section class="band dl" id="telecharger">
+  <div class="wrap">
+    <div class="reveal" style="max-width:760px">
+      <h2>Installe Nexa <em>en une minute.</em></h2>
+      <p class="lead" style="margin-top:18px">Un seul fichier, tout compris : bloqueur, assistant vocal, voix et VPN. Les mises à jour arrivent ensuite d'elles-mêmes.</p>
+    </div>
+    <div class="oses" id="oses"></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="assets/logo.svg" alt="">Nexa</a>
+    <span>Construit sur Chromium · Recherche par Brave · Gratuit</span>
+  </div>
+</footer>
+
+<script>
+{
+document.documentElement.classList.add('js');
+const $ = (s) => document.querySelector(s);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fmt = (mb) => mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' Go' : Math.round(mb) + ' Mo';
+
+/* ───── Téléchargements : le système de la personne en premier ───── */
+const ICONS = {
+  windows: '<svg viewBox="0 0 24 24"><path d="M3 5.5 10.5 4.5v7H3zM11.5 4.4 21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.4z"/></svg>',
+  mac: '<svg viewBox="0 0 24 24"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.2-1.7-3-1.9-3.6-1.9-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.9-4.3zM13.9 5.3c.7-.9 1.2-2 1-3.2-1 .1-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>',
+  linux: '<svg viewBox="0 0 24 24"><path d="M12 2c-2.3 0-3.6 1.9-3.6 4.5 0 1.3.3 2.3-.4 3.6-.9 1.6-2.9 3.9-3 6.6 0 .8.2 1.4.6 1.9-.6.3-1.6.6-1.6 1.4 0 1.1 2.1 1 3.4 1.6 1.2.6 2.3.6 2.9-.2h3.4c.6.8 1.7.8 2.9.2 1.3-.6 3.4-.5 3.4-1.6 0-.8-1-1.1-1.6-1.4.4-.5.6-1.1.6-1.9-.1-2.7-2.1-5-3-6.6-.7-1.3-.4-2.3-.4-3.6C15.6 3.9 14.3 2 12 2zm-1.6 4.1c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm3.2 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zM12 9.2c.9 0 2.2.6 2.2 1 0 .5-1.3 1.2-2.2 1.2s-2.2-.7-2.2-1.2c0-.4 1.3-1 2.2-1z"/></svg>',
+};
+// ready : passe à true quand le fichier d'installation est dans le dossier indiqué.
+// Les fichiers macOS et Linux sortent de la compilation automatique (.github/workflows/build.yml) : les copier dans site/downloads/.
+const BUILDS = [
+  { id: 'windows', name: 'Windows', spec: 'Windows 10 et 11 · 64 bits · 354 Mo', file: '../release/Nexa-Setup.exe', label: 'Télécharger pour Windows', ready: true,
+    steps: ['Ouvre <code>Nexa-Setup.exe</code>.', 'Choisis le dossier, puis Installer.', 'Nexa s\'ouvre : c\'est prêt.'] },
+  { id: 'mac', name: 'macOS', spec: 'macOS 12 et plus · Apple Silicon et Intel', file: 'downloads/Nexa-mac-arm64.dmg', label: 'Télécharger pour Mac Apple Silicon', ready: false,
+    alt: { file: 'downloads/Nexa-mac-x64.dmg', label: 'Mac avec processeur Intel' },
+    steps: ['Ouvre le fichier .dmg.', 'Glisse Nexa dans Applications.', 'Premier lancement : clic droit sur Nexa, puis Ouvrir.'] },
+  { id: 'linux', name: 'Linux', spec: 'AppImage · Ubuntu, Fedora, Debian… · 64 bits', file: 'downloads/Nexa-linux-x64.AppImage', label: 'Télécharger pour Linux', ready: false,
+    steps: ['Rends le fichier exécutable : <code>chmod +x Nexa*.AppImage</code>', 'Double-clique dessus.', 'Nexa propose de s\'ajouter au menu des applications.'] },
+];
+const ua = navigator.userAgent;
+const mine = /Mac|iPhone|iPad/.test(ua) ? 'mac' : /Linux|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : 'windows';
+$('#oses').innerHTML = BUILDS.map((b) => `
+  <article class="os reveal${b.id === mine ? ' mine' : ''}">
+    <span class="badge">Ton système</span>
+    <div class="logo">${ICONS[b.id]}</div>
+    <h3>${b.name}</h3>
+    <p class="spec">${b.spec}</p>
+    <ol>${b.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+    <a class="btn ${b.id === mine ? 'main' : 'ghost'}" ${b.ready ? `href="${b.file}" download` : 'aria-disabled="true"'}>${b.ready ? b.label : 'Bientôt disponible'}</a>
+    ${b.alt && b.ready ? `<a class="alt" href="${b.alt.file}" download>${b.alt.label}</a>` : ''}
+  </article>`).join('');
+const me = BUILDS.find((b) => b.id === mine);
+$('#hero-dl span').textContent = me.ready ? `Télécharger pour ${me.name}` : 'Télécharger Nexa';
+if (me.ready) $('#hero-dl').href = me.file;
+$('#hero-note').textContent = me.ready ? `Gratuit · ${me.spec}` : `Gratuit · la version ${me.name} arrive bientôt, Windows est prêt`;
+
+/* ───── Fenêtre Nexa : onglets ───── */
+const SITES = [
+  { t: 'Nouvel onglet', u: 'nexa://accueil', c: '#3a3a40', l: 'N', home: true },
+  { t: 'YouTube', u: 'youtube.com/watch', c: '#e62117', l: '▶', mb: 240, ads: 14, st: 'Live de minuit, musique pour coder' },
+  { t: 'Twitch', u: 'twitch.tv', c: '#9146ff', l: 'T', mb: 310, ads: 9, st: 'Speedrun en direct, 12 400 spectateurs' },
+  { t: 'Wikipédia', u: 'fr.wikipedia.org/wiki/Lyon', c: '#6b6b72', l: 'W', mb: 90, ads: 0, st: 'Lyon, troisième ville de France' },
+  { t: 'GitHub', u: 'github.com', c: '#2b2b30', l: 'G', mb: 130, ads: 1, st: 'Dépôt : un navigateur léger' },
+];
+let tabs = [0, 1, 2, 3].map((i) => ({ ...SITES[i], id: i + 1, zz: false }));
+let active = 1, seq = 9, blocked = 0;
+const tabsEl = $('#tabs');
+function drawTabs() {
+  tabsEl.innerHTML = tabs.map((t) => `<div class="tab${t.id === active ? ' on' : ''}${t.zz ? ' zz' : ''}" data-id="${t.id}" title="${t.t}${t.zz ? ' — en veille (0 Mo)' : ''}"><span class="fav" style="background:${t.c}">${t.l}</span><span class="t">${t.t}</span><span class="zzz">zz</span></div>`).join('');
+  const a = tabs.find((t) => t.id === active);
+  $('#url').textContent = a.u;
+  $('#page').classList.toggle('light', !!a.light);
+  $('#page').classList.toggle('web', !a.home);
+  if (!a.home) {
+    $('#player').style.setProperty('--sc', a.c);
+    $('#stitle').textContent = a.st || a.t;
+    $('#adx').textContent = a.ads ? `${a.ads} pubs bloquées, la vidéo démarre tout de suite` : 'Aucune pub sur cette page';
+  }
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800); }
+function select(id) {
+  const t = tabs.find((x) => x.id === id); if (!t) return;
+  if (t.zz) { t.zz = false; toast(`${t.t} se réveille`); }
+  active = id; drawTabs(); renderMem();
+  if (!t.home && t.ads) { let n = t.ads; const iv = setInterval(() => { blocked++; $('#blocked').textContent = blocked; if (--n <= 0) clearInterval(iv); }, 70); }
+}
+// glisser-déposer façon Nexa : l'onglet suit le pointeur, les autres s'écartent
+let drag = null;
+tabsEl.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.tab'); if (!el || e.button) return;
+  select(+el.dataset.id);
+  const fresh = tabsEl.querySelector(`[data-id="${el.dataset.id}"]`);
+  const els = [...tabsEl.children], rects = els.map((x) => x.getBoundingClientRect());
+  drag = { el: fresh, x0: e.clientX, from: els.indexOf(fresh), to: els.indexOf(fresh), els, rects, step: rects.length > 1 ? rects[1].left - rects[0].left : 188, moved: false };
+  fresh.setPointerCapture(e.pointerId);
+});
+tabsEl.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x0;
+  if (!drag.moved && Math.abs(dx) < 5) return;
+  if (!drag.moved) { drag.moved = true; drag.el.classList.add('lift'); drag.els.forEach((x) => x !== drag.el && x.classList.add('slide')); }
+  const { rects, from } = drag, r = rects[from];
+  const cx = Math.max(rects[0].left - r.left, Math.min(rects[rects.length - 1].right - r.right, dx));
+  drag.el.style.transform = `translateX(${cx}px)`;
+  const center = r.left + r.width / 2 + cx;
+  let to = 0; rects.forEach((q, i) => { if (i !== from && center > q.left + q.width / 2) to++; });
+  drag.to = to;
+  drag.els.forEach((x, i) => { if (i === from) return; let s = 0; if (from < to && i > from && i <= to) s = -drag.step; else if (to < from && i >= to && i < from) s = drag.step; x.style.transform = s ? `translateX(${s}px)` : ''; });
+});
+const endDrag = () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.moved && d.to !== d.from) { const [t] = tabs.splice(d.from, 1); tabs.splice(d.to, 0, t); }
+  drawTabs();
+};
+tabsEl.addEventListener('pointerup', endDrag);
+tabsEl.addEventListener('pointercancel', endDrag);
+$('#plus').onclick = () => { if (tabs.length >= 6) return toast('Assez d\'onglets pour la démo'); const t = { ...SITES[0], id: ++seq, zz: false }; tabs.push(t); select(t.id); $('#q').focus({ preventScroll: true }); };
+$('#reload').onclick = () => { const p = $('#page'); p.animate([{ opacity: 1 }, { opacity: .55 }, { opacity: 1 }], { duration: 400 }); };
+$('#sun').onclick = () => { const a = tabs.find((t) => t.id === active); a.light = !a.light; drawTabs(); toast(a.light ? 'Ce site s\'affichera en clair' : 'Ce site s\'affichera en sombre'); };
+$('#shield').onclick = () => toast(`${blocked} pubs et pisteurs bloqués sans que les sites le voient`);
+
+/* tuiles et recherche de l'accueil */
+const TILES = [['YouTube', '#e62117', '▶', 1], ['Twitch', '#9146ff', 'T', 2], ['Wikipédia', '#6b6b72', 'W', 3], ['GitHub', '#2b2b30', 'G', 4], ['MDN', '#1b1b1f', 'M', 4]];
+$('#tiles').innerHTML = TILES.map(([n, c, l], i) => `<button class="tile" data-i="${i}"><i style="background:${c}">${l}</i>${n}</button>`).join('');
+$('#tiles').onclick = (e) => {
+  const b = e.target.closest('.tile'); if (!b) return;
+  const s = SITES[TILES[b.dataset.i][3]];
+  const a = tabs.find((t) => t.id === active);
+  Object.assign(a, { ...s, id: a.id, zz: false, home: false });
+  select(a.id);
+};
+$('#q').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.value.trim()) return;
+  const a = tabs.find((t) => t.id === active);
+  Object.assign(a, { t: e.target.value.trim(), st: 'Résultats Brave pour « ' + e.target.value.trim() + ' »', u: 'search.brave.com/search?q=' + encodeURIComponent(e.target.value.trim()), c: '#fb542b', l: 'B', home: false, mb: 80, ads: 0 });
+  e.target.value = ''; select(a.id);
+});
+
+/* mémoire + micro de l'accueil */
+let voiceOn = true;
+const memOf = () => 140 + (voiceOn ? 290 : 0) + tabs.reduce((s, t) => s + (t.zz ? 0 : t.home ? 25 : t.mb), 0);
+function renderMem() { $('#memtxt').textContent = `Nexa utilise ${fmt(memOf())}`; }
+$('#free').onclick = () => {
+  const before = memOf(); let n = 0;
+  tabs.forEach((t) => { if (t.id !== active && !t.zz && t.id !== 2 /* le son joue */) { t.zz = true; n++; } });
+  drawTabs(); const freed = before - memOf();
+  $('#memtxt').textContent = freed > 0 ? `${fmt(freed)} libérés · ${fmt(memOf())}` : `Déjà au plus bas · ${fmt(memOf())}`;
+  $('#memact').textContent = n ? `${n} onglet${n > 1 ? 's' : ''} endormi${n > 1 ? 's' : ''}` : 'OK';
+  setTimeout(() => { $('#memact').textContent = 'Libérer'; renderMem(); }, 3200);
+};
+$('#micbtn').onclick = () => {
+  voiceOn = !voiceOn;
+  $('#micbtn').classList.toggle('muted', !voiceOn);
+  $('#micbtn').setAttribute('aria-label', voiceOn ? 'Couper l\'assistant vocal' : 'Rallumer l\'assistant vocal');
+  $('#memtxt').textContent = voiceOn ? `Assistant rallumé · ${fmt(memOf())}` : `Assistant coupé · 290 Mo libérés`;
+  setTimeout(renderMem, 2600);
+};
+
+/* palette Ctrl+K */
+const CMDS = [
+  ['Nouvel onglet', 'Ctrl+T', () => $('#plus').click()],
+  ['Libérer la mémoire', '', () => $('#free').click()],
+  ['Mode clair / sombre pour ce site', '', () => $('#sun').click()],
+  ['Couper ou rallumer l\'assistant vocal', '', () => $('#micbtn').click()],
+  ['Ouvrir YouTube', '', () => openSite(1)],
+  ['Ouvrir Twitch', '', () => openSite(2)],
+  ['Activer le VPN (Cloudflare WARP)', '', () => toast('VPN actif · ton adresse IP est masquée')],
+  ['Capture d\'écran de la page', 'Ctrl+Maj+S', () => toast('Capture enregistrée dans Images\\Nexa')],
+  ['Image dans l\'image', 'Alt+P', () => toast('La vidéo flotte au-dessus de tes fenêtres')],
+];
+function openSite(i) { const a = tabs.find((t) => t.id === active); Object.assign(a, { ...SITES[i], id: a.id, zz: false }); select(a.id); }
+let palSel = 0, palItems = CMDS;
+const pal = $('#pal'), palq = $('#palq');
+function drawPal() {
+  const q = palq.value.trim().toLowerCase();
+  const calc = /^[\d\s+\-*/().,]+$/.test(q) && /\d/.test(q) ? (() => { try { const v = Function('return (' + q.replace(/,/g, '.') + ')')(); return Number.isFinite(v) ? [[`= ${String(+v.toFixed(6)).replace('.', ',')}`, 'calcul', () => toast('Résultat copié')]] : []; } catch { return []; } })() : [];
+  palItems = [...calc, ...CMDS.filter((c) => c[0].toLowerCase().includes(q))];
+  palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
+  $('#pall').innerHTML = palItems.map((c, i) => `<li class="${i === palSel ? 'sel' : ''}" data-i="${i}"><span>${c[0]}</span><kbd>${c[1]}</kbd></li>`).join('') || '<li>Rien trouvé : Entrée lance une recherche</li>';
+}
+function openPal() { pal.classList.add('open'); palq.value = ''; palSel = 0; drawPal(); palq.focus({ preventScroll: true }); $('#hint').style.opacity = 0; }
+function closePal() { pal.classList.remove('open'); }
+$('#palbtn').onclick = openPal;
+palq.addEventListener('input', () => { palSel = 0; drawPal(); });
+palq.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { palSel = Math.min(palItems.length - 1, palSel + 1); drawPal(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { palSel = Math.max(0, palSel - 1); drawPal(); e.preventDefault(); }
+  else if (e.key === 'Enter') { const c = palItems[palSel]; closePal(); c ? c[2]() : toast('Recherche avec Brave…'); }
+  else if (e.key === 'Escape') closePal();
+});
+$('#pall').onclick = (e) => { const li = e.target.closest('li[data-i]'); if (!li) return; closePal(); palItems[li.dataset.i][2](); };
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#stage').scrollIntoView({ block: 'center' }); openPal(); } });
+document.addEventListener('pointerdown', (e) => { if (pal.classList.contains('open') && !pal.contains(e.target) && !e.target.closest('#palbtn')) closePal(); });
+
+/* horloge */
+const clock = () => { const d = new Date(); $('#clock').textContent = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); $('#today').textContent = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); };
+clock(); setInterval(clock, 15000);
+
+/* ───── Sable au curseur (l'effet signature de l'accueil) ───── */
+{
+  const cv = $('#sand'), g = cv.getContext('2d'), page = $('#page');
+  let W = 0, H = 0, dpr = 1, grains = [], pile = null, mouse = null, last = null, running = false, idleAt = 0;
+  const COLS = ['#d9cdb6', '#cbbd9f', '#e8dfcd', '#b8a988', '#f1eadc'];
+  function size() { const r = page.getBoundingClientRect(); dpr = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); pile = new Float32Array(Math.ceil(W / 3) + 1); }
+  new ResizeObserver(size).observe(page);
+  function wake() { idleAt = performance.now(); if (!running && !reduce) { running = true; requestAnimationFrame(step); } }
+  page.addEventListener('pointermove', (e) => {
+    const r = page.getBoundingClientRect(); const p = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (e.target.closest('.pal,.pills')) { last = null; return; }
+    const sp = last ? Math.hypot(p.x - last.x, p.y - last.y) : 0;
+    const n = Math.min(14, 2 + sp / 3);
+    for (let i = 0; i < n; i++) grains.push({ x: p.x + (Math.random() - .5) * 8, y: p.y + (Math.random() - .5) * 8, vx: (Math.random() - .5) * 1.2 + (last ? (p.x - last.x) * .05 : 0), vy: Math.random() * .5, c: COLS[(Math.random() * COLS.length) | 0] });
+    if (grains.length > 2600) grains.splice(0, grains.length - 2600);
+    last = p; mouse = p; wake();
+  });
+  page.addEventListener('pointerleave', () => { last = null; mouse = null; });
+  page.addEventListener('dblclick', () => { pile.fill(0); wake(); });
+  function step(now) {
+    g.clearRect(0, 0, W, H);
+    // tas de sable qui s'érode doucement
+    let any = false;
+    g.beginPath(); g.moveTo(0, H);
+    for (let i = 0; i < pile.length; i++) {
+      if (pile[i] > 0) { pile[i] = Math.max(0, pile[i] - .006); any = true; }
+      // éboulement : le sable glisse vers les colonnes plus basses
+      if (i > 0 && pile[i] - pile[i - 1] > 2) { pile[i] -= .5; pile[i - 1] += .5; }
+      if (i < pile.length - 1 && pile[i] - pile[i + 1] > 2) { pile[i] -= .5; pile[i + 1] += .5; }
+      g.lineTo(i * 3, H - pile[i]);
+    }
+    g.lineTo(W, H); g.closePath();
+    const grd = g.createLinearGradient(0, H - 60, 0, H); grd.addColorStop(0, '#cbbd9f'); grd.addColorStop(1, '#9d8f72');
+    g.fillStyle = grd; g.fill();
+    for (let k = grains.length - 1; k >= 0; k--) {
+      const p = grains[k];
+      p.vy += .16; p.vx *= .985; p.x += p.vx; p.y += p.vy;
+      const col = Math.max(0, Math.min(pile.length - 1, Math.round(p.x / 3)));
+      if (p.y >= H - pile[col] || p.x < -10 || p.x > W + 10) { if (p.x >= 0 && p.x <= W) pile[col] = Math.min(H * .35, pile[col] + .55); grains.splice(k, 1); continue; }
+      g.fillStyle = p.c; g.fillRect(p.x, p.y, 1.8, 1.8);
+    }
+    if (grains.length || any) requestAnimationFrame(step); else running = false;
+  }
+}
+
+/* ───── Démo mémoire ───── */
+{
+  const ROWS = [['YouTube (musique)', 240, true], ['Twitch (à l\'écran)', 310], ['Wikipédia', 90], ['GitHub', 130], ['Gmail', 180], ['Recette de crêpes', 70]];
+  let zz = new Set(), voice = true;
+  const base = 140;
+  function draw() {
+    const max = 320;
+    $('#mrows').innerHTML = ROWS.map(([n, mb, sound], i) => { const s = zz.has(i); return `<div class="mrow${s ? ' zz' : ''}"><span>${n}${sound ? ' ♪' : ''}</span><div class="mtrack"><i style="width:${s ? 0 : mb / max * 100}%"></i></div><em>${s ? 'en veille' : mb + ' Mo'}</em></div>`; }).join('')
+      + `<div class="mrow${voice ? '' : ' zz'}"><span>Assistant vocal</span><div class="mtrack"><i style="width:${voice ? 290 / max * 100 : 0}%"></i></div><em>${voice ? '290 Mo' : 'coupé'}</em></div>`;
+    const total = base + ROWS.reduce((s, [, mb], i) => s + (zz.has(i) ? 0 : mb), 0) + (voice ? 290 : 0);
+    countTo($('#mtotal'), total);
+    $('#m-voice').classList.toggle('on', !voice);
+    $('#m-voice').textContent = voice ? 'Couper l\'assistant vocal' : 'Rallumer l\'assistant vocal';
+  }
+  $('#m-sleep').onclick = () => { ROWS.forEach((r, i) => { if (i > 0 && i !== 1 && !r[2]) zz.add(i); }); draw(); };
+  $('#m-voice').onclick = () => { voice = !voice; draw(); };
+  $('#m-reset').onclick = () => { zz.clear(); voice = true; draw(); };
+  draw();
+}
+function countTo(el, to) {
+  const from = parseFloat(el.dataset.v || 0); el.dataset.v = to;
+  if (reduce) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const tick = (now) => { const k = Math.min(1, (now - t0) / 700), e = 1 - (1 - k) ** 3; el.textContent = fmt(from + (to - from) * e); if (k < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+/* ───── Nettoyeur de liens (même règles que Nexa) ───── */
+{
+  const TRACK = /^(utm_[a-z_]+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|mc_cid|mc_eid|yclid|igshid|twclid|ttclid|_hsenc|_hsmi|vero_id|oly_[a-z_]+|rb_clickid|s_cid|mkt_tok|ref_src|spm|si|feature|pp)$/i;
+  const EX = [
+    ['Article partagé', 'https://www.lemonde.fr/sciences/article/2026/12/02/espace.html?utm_source=facebook&utm_medium=social&utm_campaign=share&fbclid=IwAR2x9Kq0'],
+    ['Vidéo YouTube', 'https://youtu.be/dQw4w9WgXcQ?si=Kx8eT_3nVq1abcD2&t=42'],
+    ['Lien de boutique', 'https://shop.example.com/produit/42?gclid=Cj0KCQiA&color=noir&mc_eid=9f8e7d'],
+  ];
+  const inp = $('#link');
+  function clean() {
+    let u; try { u = new URL(inp.value.trim()); } catch { $('#clean').textContent = 'Colle un lien complet, qui commence par https://'; $('#removed').innerHTML = ''; return; }
+    const gone = [];
+    const kept = [...u.searchParams].filter(([k]) => { const t = TRACK.test(k) && !(k === 't'); if (t) gone.push(k); return !t; });
+    const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const parts = [...u.searchParams].map(([k, v]) => { const txt = esc(`${k}=${v}`); return gone.includes(k) ? `<s>${txt}</s>` : `<ins>${txt}</ins>`; });
+    $('#clean').innerHTML = `<ins>${esc(u.origin + u.pathname)}</ins>${parts.length ? '?' + parts.join('&amp;') : ''}${esc(u.hash)}`;
+    $('#removed').innerHTML = gone.length ? gone.map((k) => `<span>${esc(k)} retiré</span>`).join('') + `<span style="background:#ececee;color:#0b0b0c">${kept.length ? 'Lien propre : ' + esc(u.origin + u.pathname + (kept.length ? '?' + kept.map(([k, v]) => k + '=' + v).join('&') : '')) : 'Lien propre'}</span>` : '<span>Rien à retirer : ce lien était déjà propre</span>';
+  }
+  $('#ex').innerHTML = EX.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('');
+  $('#ex').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; inp.value = EX[b.dataset.i][1]; clean(); };
+  inp.addEventListener('input', clean);
+  inp.value = EX[0][1]; clean();
+}
+
+/* ───── Orbe de l'assistant ───── */
+{
+  const cv = $('#orb'), g = cv.getContext('2d'), box = $('#orbbox');
+  let S = 300, lvl = 0, target = 0, bands = [0, 0, 0], state = 'idle', t0 = performance.now(), visible = true;
+  function size() { const d = Math.min(2, devicePixelRatio || 1); S = box.clientWidth; cv.width = cv.height = S * d; g.setTransform(d, 0, 0, d, 0, 0); }
+  new ResizeObserver(size).observe(box);
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) requestAnimationFrame(frame); }).observe(box);
+  let pointer = 0, lastP = null;
+  box.addEventListener('pointermove', (e) => { if (lastP) pointer = Math.min(1, pointer + Math.hypot(e.clientX - lastP.x, e.clientY - lastP.y) / 120); lastP = { x: e.clientX, y: e.clientY }; });
+  box.addEventListener('pointerleave', () => { lastP = null; });
+  function frame(now) {
+    if (!visible) return;
+    requestAnimationFrame(frame);
+    const t = (now - t0) / 1000, c = S / 2;
+    pointer *= .94;
+    let tl = state === 'speaking' ? .45 + .4 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1)) : state === 'listening' ? .3 + .3 * Math.abs(Math.sin(t * 5)) : pointer * .7;
+    lvl += (tl - lvl) * (tl > lvl ? .4 : .12);
+    bands = bands.map((b, i) => b + ((lvl * (0.7 + 0.3 * Math.sin(t * (4 + i * 3) + i))) - b) * .3);
+    const R = S * .22 * (1 + lvl * .22 + (state === 'idle' ? Math.sin(t * 1.6) * .025 : 0));
+    g.clearRect(0, 0, S, S);
+    const halo = g.createRadialGradient(c, c, R * .5, c, c, S / 2);
+    halo.addColorStop(0, `rgba(240,240,244,${.08 + lvl * .28})`); halo.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = halo; g.fillRect(0, 0, S, S);
+    if (state === 'thinking') {
+      const cg = g.createConicGradient(t * 5, c, c);
+      cg.addColorStop(0, 'rgba(255,255,255,0)'); cg.addColorStop(.75, 'rgba(255,255,255,.9)'); cg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = cg; g.lineWidth = 3; g.beginPath(); g.arc(c, c, R + S * .06, 0, Math.PI * 2); g.stroke();
+    }
+    for (let k = 2; k >= 0; k--) {
+      const amp = .04 + bands[k] * .22, rk = R * (1 + k * .1 + bands[k] * .12);
+      g.beginPath();
+      for (let i = 0; i <= 90; i++) {
+        const a = i / 90 * Math.PI * 2;
+        const r = rk * (1 + amp * (Math.sin(a * 2 + t * (1.3 + k * .4) + k * 1.9) * .55 + Math.sin(a * 3 - t * (1.7 + k * .3) + k) * .3 + Math.sin(a * 5 + t * 2.3 * (k + 1)) * .15));
+        i ? g.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r) : g.moveTo(c + Math.cos(a) * r, c + Math.sin(a) * r);
+      }
+      const f = g.createRadialGradient(c - R * .35, c - R * .4, R * .1, c, c, rk * 1.15);
+      f.addColorStop(0, `rgba(255,255,255,${.95 - k * .28})`); f.addColorStop(1, `rgba(120,120,128,${.55 - k * .16})`);
+      g.fillStyle = f; g.fill();
+    }
+    const hl = g.createRadialGradient(c - R * .38, c - R * .42, 0, c - R * .38, c - R * .42, R * .7);
+    hl.addColorStop(0, 'rgba(255,255,255,.75)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hl; g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.fill();
+  }
+  requestAnimationFrame(frame);
+  const now = () => new Date();
+  const ASKS = [
+    ['Quelle heure est-il ?', () => `Il est ${now().getHours()} h ${String(now().getMinutes()).padStart(2, '0')}.`],
+    ['Ouvre YouTube', () => 'J\'ouvre YouTube.'],
+    ['Baisse le son', () => 'Volume à 30 %.'],
+    ['Résume cette page', () => 'Nexa est un navigateur léger qui bloque les pubs, endort les onglets inutilisés et répond à la voix.'],
+    ['Qui était Marie Curie ?', () => 'Marie Curie est une physicienne et chimiste, deux fois prix Nobel, pionnière de l\'étude de la radioactivité.'],
+    ['Active le VPN', () => 'VPN activé avec Cloudflare WARP.'],
+  ];
+  $('#asks').innerHTML = ASKS.map(([q], i) => `<button class="chip" data-i="${i}">${q}</button>`).join('');
+  let busy = 0;
+  function ask(i) {
+    const my = ++busy, [q, r] = ASKS[i];
+    const st = $('#ast'), heard = $('#aheard'), reply = $('#areply');
+    state = 'listening'; st.textContent = 'Je t\'écoute'; heard.textContent = ''; reply.textContent = '';
+    const words = q.split(' '); let k = 0;
+    const iv = setInterval(() => { if (my !== busy) return clearInterval(iv); heard.textContent = '« ' + words.slice(0, ++k).join(' ') + (k < words.length ? '…' : '') + ' »'; if (k >= words.length) { clearInterval(iv); state = 'thinking'; st.textContent = 'Un instant';
+      setTimeout(() => { if (my !== busy) return; state = 'speaking'; st.textContent = 'Nexa parle'; reply.textContent = r();
+        setTimeout(() => { if (my === busy) { state = 'idle'; st.textContent = 'Nexa'; } }, 2400); }, 650); } }, 190);
+  }
+  $('#asks').onclick = (e) => { const b = e.target.closest('button'); if (b) ask(+b.dataset.i); };
+  let next = 0;
+  const tap = () => { ask(next); next = (next + 1) % ASKS.length; };
+  box.onclick = tap;
+  box.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tap(); } };
+}
+
+/* ───── Fonctions ───── */
+{
+  const P = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+  const F = [
+    ['Extensions Chrome', 'Ajoute tes extensions depuis le Chrome Web Store, désactive-les ou retire-les d\'un clic.', P('<path d="M9.5 4.5a2 2 0 0 1 4 0V6h3.2c.7 0 1.3.6 1.3 1.3v3.2h-1.5a2 2 0 0 0 0 4H18v3.2c0 .7-.6 1.3-1.3 1.3h-3.2v-1.5a2 2 0 0 0-4 0V19H6.3c-.7 0-1.3-.6-1.3-1.3v-3.2h1.5a2 2 0 0 0 0-4H5V7.3C5 6.6 5.6 6 6.3 6h3.2z"/>')],
+    ['Onglets libres', 'Glisse un onglet hors de la barre : il s\'ouvre dans sa propre fenêtre, même sur un autre écran.', P('<rect x="3" y="5" width="12" height="10" rx="2"/><path d="M9 19h10a2 2 0 0 0 2-2V9"/>')],
+    ['VPN intégré', 'Cloudflare WARP, Proton VPN ou Tor, sans rien installer d\'autre.', P('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>')],
+    ['Palette Ctrl+K', 'Onglets, favoris, historique, calculs et minuteurs depuis un seul champ.', P('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h2M11 10h2M15 10h2M8 14h8"/>')],
+    ['Clair ou sombre, site par site', 'Le petit soleil assombrit une page trop claire, ou éclaircit une page trop sombre.', P('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>')],
+    ['Notes et planning', 'Un bloc-notes, le planning du mois et ton emploi du temps, toujours à portée de main.', P('<rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3"/>')],
+    ['Protection contre l\'hameçonnage', 'Les faux sites connus sont bloqués avant de s\'afficher, et leurs téléchargements aussi.', P('<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M12 8v5M12 16h.01"/>')],
+    ['Toujours à jour', 'Les nouvelles versions s\'installent toutes seules au démarrage.', P('<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/>')],
+    ['S\'adapte à ton écran', 'Du portable 13 pouces à l\'écran 4K, la barre se réorganise d\'elle-même.', P('<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/>')],
+  ];
+  $('#grid').innerHTML = F.map(([t, d, i]) => `<article class="feat reveal"><div class="ic">${i}</div><h3>${t}</h3><p>${d}</p></article>`).join('');
+  $('#grid').addEventListener('pointermove', (e) => { const c = e.target.closest('.feat'); if (!c) return; const r = c.getBoundingClientRect(); c.style.setProperty('--x', `${e.clientX - r.left}px`); c.style.setProperty('--y', `${e.clientY - r.top}px`); });
+}
+
+/* ───── Apparitions au défilement, inclinaison de la fenêtre ───── */
+const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('seen'); seen.unobserve(e.target); } }), { threshold: .12 });
+document.querySelectorAll('.reveal').forEach((el) => seen.observe(el));
+setTimeout(() => $('#stage').classList.add('in'), 250);
+const top = $('#top');
+addEventListener('scroll', () => top.classList.toggle('scrolled', scrollY > 8), { passive: true });
+
+drawTabs(); renderMem();
+}
+</script>
+</body>
+</html>

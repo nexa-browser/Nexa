@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+  <title>Nexa</title>
+  <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4L19.5 8.8"/><path d="M19.5 4.3v4.5H15"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M16.5 7.5l-9 9M7.5 7.5l9 9"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4.5 10.2L12 4.5l7.5 5.7V19a1.5 1.5 0 0 1-1.5 1.5h-3.5v-5h-5v5H6A1.5 1.5 0 0 1 4.5 19z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.45 4.97 5.48.8-3.96 3.86.93 5.46L12 16.5l-4.9 2.59.93-5.46-3.96-3.86 5.48-.8z"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M9.5 4.5a2 2 0 0 1 4 0V6h3.2c.7 0 1.3.6 1.3 1.3v3.2h-1.5a2 2 0 0 0 0 4H18v3.2c0 .7-.6 1.3-1.3 1.3h-3.2v-1.5a2 2 0 0 0-4 0V19H6.3c-.7 0-1.3-.6-1.3-1.3v-3.2h1.5a2 2 0 0 0 0-4H5V7.3C5 6.6 5.6 6 6.3 6h3.2z"/></symbol>
+    <symbol id="i-vpn" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.2"/><path d="M3.8 11h14.4M11 3.8c2 2 2.9 4.5 2.9 7.2s-.9 5.2-2.9 7.2c-2-2-2.9-4.5-2.9-7.2s.9-5.2 2.9-7.2z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.8l6.5 2.4v5c0 4.2-2.8 7.1-6.5 8.4-3.7-1.3-6.5-4.2-6.5-8.4v-5z"/><path d="M9.3 12l1.9 1.9 3.6-3.6"/></symbol>
+    <symbol id="i-shield-off" viewBox="0 0 24 24"><path d="M12 3.8l6.5 2.4v5c0 4.2-2.8 7.1-6.5 8.4-3.7-1.3-6.5-4.2-6.5-8.4v-5z"/><path d="M4 4l16 16"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10"/><path d="M7.5 10.5l4.5 4.5 4.5-4.5"/><path d="M5.5 19.5h13"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></g></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="6" y="10.5" width="12" height="9" rx="2.5"/><path d="M9 10.5V8a3 3 0 0 1 6 0v2.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4.5l8 14H4z"/><path d="M12 10v4"/><path d="M12 16.8v.2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M19.5 19.5l-4.2-4.2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M16 8l-8 8M8 8l8 8"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 14.5l5-5 5 5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 9.5l5 5 5-5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.4 2.2 3.6 4.9 3.6 8s-1.2 5.8-3.6 8c-2.4-2.2-3.6-4.9-3.6-8S9.6 6.2 12 4z"/></symbol>
+    <symbol id="i-mask" viewBox="0 0 24 24"><path d="M3.5 11h17"/><path d="M6 11l1.6-5h8.8L18 11"/><circle cx="8" cy="15.5" r="2.6"/><circle cx="16" cy="15.5" r="2.6"/><path d="M10.6 15.5h2.8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M18.5 14.5A7 7 0 0 1 9.5 5.5a7 7 0 1 0 9 9z"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 24 24"><rect x="5.5" y="3.5" width="13" height="17" rx="3"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0"/><path d="M12 17.5v3"/></symbol>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-vol-off" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7L18 18M6 18l1.3-1.3M16.7 7.3L18 6"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M7 17.5V8.2l9.2 9V9.4" stroke-width="2.1"/><circle cx="7" cy="17.5" r="1.5" fill="currentColor" stroke="none"/><ellipse cx="16.4" cy="7" rx="4.6" ry="1.7" transform="rotate(-28 16.4 7)" stroke-width="1" opacity=".55"/><circle cx="16.4" cy="7" r="2.5" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+
+  <header id="tabstrip">
+    <div class="brand" title="Nexa"><svg class="ico logo"><use href="#i-logo"/></svg></div>
+    <div id="tabs"></div>
+    <div id="tear-hint">Lâche pour ouvrir l'onglet dans une nouvelle fenêtre</div>
+    <button id="newtab" class="btn" title="Nouvel onglet (Ctrl+T) · clic droit : onglet privé"><svg class="ico"><use href="#i-plus"/></svg></button>
+    <div class="drag-fill"></div>
+  </header>
+
+  <nav id="toolbar">
+    <div class="group">
+      <button id="back" class="btn" title="Précédent (Alt+←)"><svg class="ico"><use href="#i-back"/></svg></button>
+      <button id="forward" class="btn" title="Suivant (Alt+→)"><svg class="ico"><use href="#i-forward"/></svg></button>
+      <button id="reload" class="btn" title="Actualiser (F5)"><svg class="ico"><use href="#i-reload"/></svg></button>
+      <button id="home" class="btn" title="Accueil (Alt+Origine)"><svg class="ico"><use href="#i-home"/></svg></button>
+      <button id="notes" class="btn" title="Notes et planning"><svg class="ico"><use href="#i-notes"/></svg></button>
+    </div>
+
+    <div id="omnibox">
+      <span id="secure" class="secure"><svg class="ico"><use href="#i-search"/></svg></span>
+      <span id="private-pill" class="pill" hidden><svg class="ico"><use href="#i-mask"/></svg>Privé</span>
+      <input id="address" spellcheck="false" autocomplete="off" placeholder="Rechercher avec Brave ou saisir une adresse">
+      <button id="zoom" class="zoom" hidden title="Réinitialiser le zoom"></button>
+      <button id="light" class="btn small" hidden title="Mode clair pour ce site"><svg class="ico"><use href="#i-sun"/></svg></button>
+      <button id="star" class="btn small" title="Ajouter aux favoris (Ctrl+D)"><svg class="ico"><use href="#i-star"/></svg></button>
+    </div>
+
+    <div class="group">
+      <browser-action-list id="ext-actions" partition="persist:nexa" alignment="bottom left"></browser-action-list>
+      <button id="ext" class="btn" title="Extensions"><svg class="ico"><use href="#i-ext"/></svg></button>
+      <button id="mic" class="btn" title="Assistant vocal (Ctrl+Maj+Espace)"><svg class="ico"><use href="#i-mic"/></svg></button>
+      <button id="shield" class="btn shield" title="Bloqueur de pubs et de pop-ups">
+        <svg class="ico"><use href="#i-shield"/></svg><span id="blocked" class="badge" hidden></span>
+      </button>
+      <button id="vpn" class="btn vpn" title="VPN : désactivé"><svg class="ico"><use href="#i-vpn"/></svg></button>
+      <button id="downloads" class="btn" title="Téléchargements (Ctrl+J)">
+        <span id="dl-ring" class="ring"></span><svg class="ico"><use href="#i-download"/></svg>
+      </button>
+      <button id="menu" class="btn" title="Menu"><svg class="ico"><use href="#i-dots"/></svg></button>
+    </div>
+    <div id="progress"></div>
+    <div id="toast" hidden></div>
+  </nav>
+
+  <div id="findbar" hidden>
+    <div class="find-field">
+      <svg class="ico"><use href="#i-search"/></svg>
+      <input id="find-input" placeholder="Rechercher dans la page" spellcheck="false">
+      <span id="find-count"></span>
+    </div>
+    <button id="find-prev" class="btn small" title="Précédent (Maj+Entrée)"><svg class="ico"><use href="#i-up"/></svg></button>
+    <button id="find-next" class="btn small" title="Suivant (Entrée)"><svg class="ico"><use href="#i-down"/></svg></button>
+    <button id="find-close" class="btn small" title="Fermer (Échap)"><svg class="ico"><use href="#i-close"/></svg></button>
+  </div>
+
+  <script src="../pages/sfx.js"></script>
+  <script src="../pages/mic.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>

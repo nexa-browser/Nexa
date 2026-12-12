@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Favoris</title>
+  <link rel="stylesheet" href="common.css">
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <h1>Favoris</h1>
+      <input id="filter" class="field" placeholder="Rechercher dans les favoris" style="width:300px" autofocus>
+    </div>
+    <div id="list"></div>
+  </main>
+  <script src="list.js"></script>
+  <script>
+    NexaList({
+      source: 'bookmarks',
+      group: false,
+      empty: 'Aucun favori. Clique sur l\'étoile ★ dans la barre d\'adresse (ou Ctrl+D) pour en ajouter.',
+      remove: (it) => nexa.call('remove-bookmark', it.url),
+    });
+  </script>
+</body>
+</html>

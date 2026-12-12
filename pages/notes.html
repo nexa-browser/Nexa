@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Notes</title>
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="notes.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="n-pen" viewBox="0 0 24 24"><path d="M4 20l1.2-4.4L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/><path d="M13.5 7.3l3.2 3.2"/></symbol>
+      <symbol id="n-marker" viewBox="0 0 24 24"><path d="M7 14l7.6-9.4a2 2 0 0 1 2.9-.2l1.6 1.6a2 2 0 0 1-.2 2.9L9.5 16.5z"/><path d="M7 14l-2.5 5.5 5-3"/><path d="M4 21h8" opacity=".55"/></symbol>
+      <symbol id="n-eraser" viewBox="0 0 24 24"><path d="M8.5 19.5L3.8 14.8a2 2 0 0 1 0-2.8l8-8a2 2 0 0 1 2.8 0l5.4 5.4a2 2 0 0 1 0 2.8l-7.8 7.8"/><path d="M8.5 19.5H20M7 10.8l6.2 6.2"/></symbol>
+      <symbol id="n-text" viewBox="0 0 24 24"><path d="M5 6.5V5h14v1.5M12 5v14M9.5 19h5"/></symbol>
+      <symbol id="n-undo" viewBox="0 0 24 24"><path d="M9 14L4.5 9.5 9 5"/><path d="M4.5 9.5H15a4.5 4.5 0 0 1 0 9h-3"/></symbol>
+      <symbol id="n-list" viewBox="0 0 24 24"><path d="M9.5 7h10M9.5 12h10M9.5 17h10"/><circle cx="5" cy="7" r=".9"/><circle cx="5" cy="12" r=".9"/><circle cx="5" cy="17" r=".9"/></symbol>
+      <symbol id="n-olist" viewBox="0 0 24 24"><path d="M10 7h9.5M10 12h9.5M10 17h9.5"/><path d="M4.5 5.5h1.2v3.5M4.3 14.5c.3-.6 1.9-.9 1.9.3 0 .9-2 1.6-2 2.7h2.2" stroke-width="1.3"/></symbol>
+      <symbol id="n-check" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="6" height="6" rx="1.8"/><path d="M5 7.6l1.2 1.2L8.4 6.3"/><path d="M12.5 7.5h8"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.8"/><path d="M12.5 16.5h8"/></symbol>
+      <symbol id="n-clear" viewBox="0 0 24 24"><path d="M6 5.5h12M12 5.5L9 19"/><path d="M14.5 14.5l5 5M19.5 14.5l-5 5"/></symbol>
+      <symbol id="n-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="n-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.4L17 7"/></symbol>
+      <symbol id="n-left" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+      <symbol id="n-right" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+      <symbol id="n-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app">
+    <!-- Barre latérale -->
+    <aside class="side">
+      <a class="back" href="nexa://home/" title="Accueil"><svg><use href="#n-home"/></svg></a>
+      <div class="switch" role="tablist">
+        <button id="tab-notes" class="on" role="tab">Bloc-notes</button>
+        <button id="tab-planning" role="tab">Planning</button>
+      </div>
+
+      <section id="side-notes">
+        <button id="new-page" class="new"><svg><use href="#n-plus"/></svg>Nouvelle page</button>
+        <div id="pages" class="pages"></div>
+      </section>
+
+      <section id="side-planning" hidden>
+        <label class="school">
+          <input type="checkbox" id="school">
+          <span class="toggle"></span>
+          Emploi du temps professionnel
+        </label>
+        <div id="legend" class="legend"></div>
+        <button id="tt-edit" class="chip tt-edit" hidden>Modifier l'emploi du temps</button>
+        <div class="side-title">Jours avec des notes</div>
+        <div id="upcoming" class="pages"></div>
+      </section>
+    </aside>
+
+    <!-- Contenu -->
+    <main class="main">
+      <!-- Planning -->
+      <section id="planning" hidden>
+        <header class="plan-head">
+          <h1 id="month-title"></h1>
+          <div class="plan-nav">
+            <button id="prev" class="round" title="Mois précédent"><svg><use href="#n-left"/></svg></button>
+            <button id="today" class="chip">Aujourd’hui</button>
+            <button id="next" class="round" title="Mois suivant"><svg><use href="#n-right"/></svg></button>
+          </div>
+        </header>
+        <div class="cal-days"><span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span></div>
+        <div id="cal" class="cal"></div>
+
+        <section id="week" class="week" hidden>
+          <div class="week-head">
+            <h2 id="week-title">Semaine</h2>
+            <div class="seg" id="week-seg">
+              <button data-off="0" class="on">Cette semaine</button>
+              <button data-off="1">Semaine prochaine</button>
+            </div>
+            <button id="ab-swap" class="chip" title="À utiliser si l'alternance A/B est décalée (après des vacances par exemple)">Inverser A / B</button>
+          </div>
+          <div id="week-grid" class="week-grid"></div>
+          <div id="week-empty" class="week-empty" hidden>
+            <h3>Ton emploi du temps est vide</h3>
+            <p>Ajoute tes matières et tes cours : ils apparaîtront ici, dans le calendrier, sur l'accueil et dans l'assistant vocal.</p>
+            <button class="btn-main" id="tt-start">Configurer mon emploi du temps</button>
+          </div>
+        </section>
+      </section>
+
+      <!-- Éditeur (page libre ou note du jour) -->
+      <section id="editor-wrap" class="editor-wrap">
+        <div id="day-head" class="day-head" hidden>
+          <div>
+            <div class="eyebrow">Note du jour</div>
+            <h2 id="day-title"></h2>
+          </div>
+          <div id="day-courses" class="day-courses"></div>
+        </div>
+
+        <input id="title" class="title" placeholder="Sans titre" maxlength="80" spellcheck="false">
+
+        <div class="toolbar" id="toolbar">
+          <div class="tgroup">
+            <button data-mode="text" class="tool on" title="Écrire"><svg><use href="#n-text"/></svg></button>
+            <button data-mode="pen" class="tool" title="Dessiner"><svg><use href="#n-pen"/></svg></button>
+            <button data-mode="marker" class="tool" title="Surligneur (dessin)"><svg><use href="#n-marker"/></svg></button>
+            <button data-mode="eraser" class="tool" title="Gomme"><svg><use href="#n-eraser"/></svg></button>
+          </div>
+
+          <div class="tgroup" id="text-tools">
+            <select id="block" title="Style du paragraphe">
+              <option value="p">Texte</option>
+              <option value="h1">Grand titre</option>
+              <option value="h2">Titre</option>
+              <option value="h3">Sous-titre</option>
+            </select>
+            <select id="font" title="Police">
+              <option value="Inter">Inter</option>
+              <option value="Instrument Serif">Serif</option>
+              <option value="Consolas">Mono</option>
+              <option value="Segoe Print">Manuscrite</option>
+            </select>
+            <button data-cmd="bold" title="Gras (Ctrl+B)"><b>G</b></button>
+            <button data-cmd="italic" title="Italique (Ctrl+I)"><i style="font-family:var(--serif);font-size:16px">I</i></button>
+            <button data-cmd="underline" title="Souligner (Ctrl+U)"><u>S</u></button>
+            <button data-cmd="strikeThrough" title="Barrer"><s>B</s></button>
+            <button data-cmd="insertUnorderedList" title="Liste à puces"><svg><use href="#n-list"/></svg></button>
+            <button data-cmd="insertOrderedList" title="Liste numérotée"><svg><use href="#n-olist"/></svg></button>
+            <button id="checklist" title="Liste de cases à cocher"><svg><use href="#n-check"/></svg></button>
+            <button data-cmd="removeFormat" title="Effacer la mise en forme"><svg><use href="#n-clear"/></svg></button>
+          </div>
+
+          <div class="tgroup">
+            <div class="swatches" id="colors" title="Couleur"></div>
+            <div class="swatches hl" id="highlights" title="Surligner le texte"></div>
+          </div>
+
+          <div class="tgroup" id="draw-tools" hidden>
+            <input type="range" id="size" min="1" max="24" value="3" title="Épaisseur">
+            <button id="undo" title="Annuler le dernier trait (Ctrl+Z)"><svg><use href="#n-undo"/></svg></button>
+          </div>
+
+          <div class="tgroup push">
+            <select id="paper" title="Fond de la feuille">
+              <option value="blank">Feuille unie</option>
+              <option value="lines">Lignes</option>
+              <option value="grid">Quadrillage</option>
+              <option value="dots">Points</option>
+            </select>
+            <button id="delete" class="danger" title="Supprimer"><svg><use href="#n-trash"/></svg></button>
+          </div>
+        </div>
+
+        <div class="sheet" id="sheet">
+          <div id="editor" class="editor" contenteditable="true" spellcheck="false" data-placeholder="Écris, colle, dessine… tout est enregistré automatiquement."></div>
+          <canvas id="ink" class="ink"></canvas>
+        </div>
+        <div class="saved" id="saved"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="tt-dialog" class="tt-dialog">
+    <div class="tt-head">
+      <h2>Emploi du temps</h2>
+      <button class="round" id="tt-close" title="Fermer">×</button>
+    </div>
+    <div class="tt-body">
+      <section class="tt-sec">
+        <h3>Alternance</h3>
+        <label class="tt-line"><input type="checkbox" id="tt-ab"> Semaines A et B (cours différents une semaine sur deux)</label>
+        <div class="tt-line" id="tt-ab-ref" hidden>Cette semaine est la semaine
+          <select id="tt-ref"><option>A</option><option>B</option></select></div>
+      </section>
+      <section class="tt-sec">
+        <h3>Matières</h3>
+        <div id="tt-subjects" class="tt-subjects"></div>
+        <button class="chip" id="tt-add-subject">+ Matière</button>
+      </section>
+      <section class="tt-sec">
+        <h3>Cours</h3>
+        <div class="seg tt-days" id="tt-days"></div>
+        <div id="tt-courses" class="tt-courses"></div>
+        <div class="tt-actions">
+          <button class="chip" id="tt-add-course">+ Cours</button>
+          <select id="tt-copy-day" title="Copier les cours de ce jour vers un autre jour"><option value="">Copier ce jour vers…</option><option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option><option value="4">Jeudi</option><option value="5">Vendredi</option><option value="6">Samedi</option></select>
+        </div>
+      </section>
+    </div>
+    <div class="tt-foot">
+      <button class="btn-ghost" id="tt-clear">Tout effacer</button>
+      <span class="tt-msg" id="tt-msg"></span>
+      <button class="btn-main" id="tt-save">Enregistrer</button>
+    </div>
+  </dialog>
+
+  <script src="timetable-utils.js"></script>
+  <script src="notes.js"></script>
+</body>
+</html>
