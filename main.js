@@ -163,12 +163,22 @@ function useCtx(W, { overlays = true } = {}) {
 }
 function inCtx(W, fn) {   // exécute fn dans le contexte d'une autre fenêtre, sans changer de fenêtre active
   if (!W || W === cur) return fn();
+  if (W.win.isDestroyed()) return;   // fenêtre déjà fermée : impossible d'y basculer (sinon fn se rappellerait à l'infini)
   const back = cur;
   useCtx(W, { overlays: false });
   try { return fn(); } finally { if (back && !back.win.isDestroyed()) useCtx(back, { overlays: false }); }
 }
 const ctxActive = (W) => (W === cur ? activeId : W?.activeId);
 const isShown = (t) => !!t && t.id === ctxActive(t.W);   // onglet affiché dans sa fenêtre
+const orphan = (t) => !!t?.W && t.W.win.isDestroyed();     // onglet resté d'une fenêtre déjà détruite
+function dropOrphan(tab) {   // range un onglet dont la fenêtre n'existe plus, sans toucher à l'interface
+  tabs.delete(tab.id);
+  const k = tab.W.order.indexOf(tab.id); if (k >= 0) tab.W.order.splice(k, 1);
+  if (tab.wc) {
+    extForget(tab.wc); wcToTab.delete(tab.wc.id);
+    try { if (!tab.wc.isDestroyed()) tab.wc.close(); } catch {}
+  }
+}
 const downloads = [];
 
 // ─────────────────────────── Utilitaires ───────────────────────────
@@ -751,6 +761,7 @@ const setLightForActive = (on) => setSchemeForActive(on === undefined ? undefine
 function activateTab(id) {
   const tab = tabs.get(id);
   if (!tab) return;
+  if (orphan(tab)) return dropOrphan(tab);
   if (tab.W && tab.W !== cur && !tab.W.win.isDestroyed()) { useCtx(tab.W); if (win.isMinimized()) win.restore(); win.focus(); }
   if (findOpen && id !== activeId) closeFind();
   const prev = activeTab();
@@ -767,6 +778,7 @@ function activateTab(id) {
 function closeTab(id) {
   const tab = tabs.get(id);
   if (!tab) return;
+  if (orphan(tab)) return dropOrphan(tab);
   if (tab.W && tab.W !== cur) return inCtx(tab.W, () => closeTab(id));
   if (!tab.private && tab.url) closedTabs.push(tab.url);
   if (closedTabs.length > 25) closedTabs.shift();
@@ -2695,7 +2707,50 @@ function announceUpdate() {
       if (r.response === 0 && b.fullUpdate.setup && fs.existsSync(b.fullUpdate.setup)) { shell.openPath(b.fullUpdate.setup); setTimeout(() => app.quit(), 800); }
       else if (r.response === 2) { settings.data.skipSetup = b.fullUpdate.version; settings.save(); }
     }, later + 800);
-  }
+  } else setTimeout(() => checkGithubUpdate().catch(() => {}), later + 4000);
+}
+
+// ───── Mises à jour pour tout le monde : nouvelle version publiée sur GitHub ─────
+// (le PC de développement reçoit déjà les siennes par release/update ; ici, les autres installations)
+const RELEASES_API = 'https://api.github.com/repos/nexa-browser/Nexa/releases/latest';
+const verCmp = (a, b) => {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+};
+const setupAssetName = () => (process.platform === 'win32' ? 'Nexa-Setup.exe'
+  : process.platform === 'darwin' ? `Nexa-mac-${process.arch === 'arm64' ? 'arm64' : 'x64'}.dmg` : 'Nexa-linux.AppImage');
+async function checkGithubUpdate({ force = false } = {}) {
+  const b = global.nexaBoot || {};
+  const testing = !!process.env.NEXA_SMOKE;
+  if (testing ? !force : !app.isPackaged) return null;
+  if (!force && b.info?.updateDir && fs.existsSync(b.info.updateDir)) return null;   // PC de développement
+  const now = Date.now();
+  if (!force && now - (settings.data.ghCheckAt || 0) < 20 * 3600e3) return null;   // une fois par jour au plus
+  settings.data.ghCheckAt = now; settings.save();
+  let rel;
+  try {
+    const r = await net.fetch(RELEASES_API, { headers: { 'User-Agent': 'Nexa', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    rel = await r.json();
+  } catch { return null; }
+  const latest = String(rel?.tag_name || '').replace(/^v/i, '');
+  const running = b.version || app.getVersion();
+  const asset = (rel.assets || []).find((x) => x.name === setupAssetName());
+  const res = { latest, running, newer: !!latest && verCmp(latest, running) > 0, asset: asset?.name || null };
+  if (testing) { console.log('GHUPDATE', JSON.stringify(res)); return res; }
+  if (!res.newer || settings.data.skipSetup === latest || !win || win.isDestroyed()) return res;
+  const r = await dialog.showMessageBox(win, {
+    type: 'info', title: 'Mise à jour de Nexa', icon: ICON,
+    message: `Nexa ${latest} est disponible`,
+    detail: "Nexa télécharge le nouvel installateur : ouvre-le quand il est prêt. Tes onglets, notes et réglages sont conservés.",
+    buttons: ['Télécharger', 'Plus tard', 'Ignorer cette version'], defaultId: 0, cancelId: 1,
+  });
+  if (r.response === 0) {
+    if (asset?.browser_download_url) mainSession.downloadURL(asset.browser_download_url);
+    else createTab(rel.html_url || 'https://github.com/nexa-browser/Nexa/releases/latest');
+  } else if (r.response === 2) { settings.data.skipSetup = latest; settings.save(); }
+  return res;
 }
 
 // ───── Plafond de mémoire : au-delà, les onglets inactifs les plus anciens s'endorment ─────
@@ -3154,6 +3209,13 @@ function runSmoke(dir) {
       else if (s.startsWith('size:')) { const [w, h] = s.slice(5).split('x').map(Number); win.unmaximize(); win.setContentSize(w, h); await new Promise((r) => setTimeout(r, 400)); }
       else if (s === 'detach') { const b = win.getBounds(); try { detachTab(activeId, { x: b.x + 400, y: b.y + 300, dx: 30 }); } catch (e) { console.log('DETACH ERR', e.stack); } await new Promise((r) => setTimeout(r, 1500)); }
       else if (s === 'merge') { const b = wins[0].win.getContentBounds(); detachTab(activeId, { x: b.x + 300, y: b.y + 20, dx: 30 }); await new Promise((r) => setTimeout(r, 800)); }
+      else if (s === 'ghupdate') await checkGithubUpdate({ force: true });
+      else if (s === 'closewin') { console.log('CLOSEWIN'); win.close(); await new Promise((r) => setTimeout(r, 2500)); console.log('CLOSEWIN still alive', wins.length); }
+      else if (s === 'orphan') {   // test : fenêtre détruite sans « close », puis fermeture d'un de ses onglets
+        const t = [...tabs.values()].find((x) => x.W && x.W !== cur);
+        if (!t) console.log('ORPHAN none');
+        else { t.W.win.destroy(); await new Promise((r) => setTimeout(r, 400)); try { closeTab(t.id); activateTab(t.id); mountTab(t); console.log('ORPHAN OK gone=', !tabs.has(t.id)); } catch (e) { console.log('ORPHAN ERR', e.message); } }
+      }
       else if (s === 'wins') { saveCtx(); console.log('WINS', wins.indexOf(cur), JSON.stringify(wins.map((W) => ({ active: tabs.get(W.activeId)?.url, tabs: W.order.map((id) => tabs.get(id)?.url), visible: W.win.isVisible(), views: W.win.contentView.children.length })))); }
       else if (s.startsWith('focus:')) useCtx(wins[Number(s.slice(6))]);
       else if (s.startsWith('closewin:')) { wins[Number(s.slice(9))]?.win.close(); await new Promise((r) => setTimeout(r, 800)); }

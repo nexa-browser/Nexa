@@ -1,6 +1,6 @@
 {
   "name": "nexa",
-  "version": "3.9.1",
+  "version": "3.9.2",
   "description": "Nexa — navigateur web personnel",
   "main": "bootstrap.js",
   "scripts": {
@@ -174,7 +174,9 @@
           "name": "Image",
           "role": "Viewer"
         }
-      ]
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "dmg": {
       "title": "Nexa"
