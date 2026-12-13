@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
 
-const IDLE_MS = 120000;
+const IDLE_MS = 120000;   // 20 s en mode Performance (setIdle)
 
 // Bergamot traite une balise inconnue (<g0>) comme un bloc et coupe la phrase autour :
 // les repères de translate-page.js passent donc en <span data-g="0"> (en ligne), puis reviennent.
@@ -27,7 +27,7 @@ function createLocalEngine(dir) {
   const supports = (from, to) => ok && !!from && from !== 'auto' && from !== to
     && (has(from + to) || (from !== 'en' && to !== 'en' && has(from + 'en') && has('en' + to)));
 
-  let worker = null, seq = 0, idleT = null;
+  let worker = null, seq = 0, idleT = null, idleMs = IDLE_MS;
   // chaque fil garde ses propres demandes en attente : un fil arrêté ne fait échouer que les siennes
   function stop() {
     clearTimeout(idleT);
@@ -46,7 +46,7 @@ function createLocalEngine(dir) {
       const p = w.waiting.get(id); if (!p) return;
       w.waiting.delete(id);
       if (error) p.reject(new Error(error)); else p.resolve(result);
-      if (!w.waiting.size && worker === w) { clearTimeout(idleT); idleT = setTimeout(stop, IDLE_MS); }
+      if (!w.waiting.size && worker === w) { clearTimeout(idleT); idleT = setTimeout(stop, idleMs); }
     });
     const down = (msg) => { for (const p of w.waiting.values()) p.reject(new Error(msg)); w.waiting.clear(); if (worker === w) worker = null; };
     w.on('error', (e) => { down('Moteur hors ligne : ' + (e?.message || e)); w.terminate().catch(() => {}); });
@@ -60,6 +60,7 @@ function createLocalEngine(dir) {
     ready: () => ok && pairs().length > 0,
     supports, pairs, stop,
     stopIdle: () => { if (worker && !worker.waiting.size) stop(); },
+    setIdle: (ms) => { idleMs = Math.max(5000, Number(ms) || IDLE_MS); },
     running: () => !!worker,
     // un passage que le moteur refuse l'arrête net (« Aborted ») : on relance le fil et on reprend le lot
     // passage par passage ; un passage qui échoue encore reste dans sa langue d'origine

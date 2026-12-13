@@ -151,7 +151,7 @@ function create({ dataDir, getConfig, fetchClean, localDir }) {
   }
 
   function clear() { const n = cache.size; cache.clear(); dirty = true; save(); return n; }
-  return { translate, status, registerEngine, clear, cacheSize: () => cache.size, stop: () => engines.local?.stop?.(), stopIdle: () => engines.local?.stopIdle?.(), localRunning: () => !!engines.local?.running?.(), flush: () => { if (dirty) { dirty = false; try { fs.writeFileSync(file, JSON.stringify([...cache])); } catch {} } } };
+  return { translate, status, registerEngine, clear, cacheSize: () => cache.size, stop: () => engines.local?.stop?.(), stopIdle: () => engines.local?.stopIdle?.(), setIdle: (ms) => engines.local?.setIdle?.(ms), localRunning: () => !!engines.local?.running?.(), flush: () => { if (dirty) { dirty = false; try { fs.writeFileSync(file, JSON.stringify([...cache])); } catch {} } } };
 }
 
 module.exports = { create, LANGS, langName, fromName };

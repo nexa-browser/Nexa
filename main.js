@@ -2,7 +2,7 @@
 // Nexa — navigateur personnel (processus principal Electron)
 const {
   app, BrowserWindow, WebContentsView, session, ipcMain, protocol, Menu,
-  dialog, shell, clipboard, ClipboardItem, net, safeStorage, Notification, nativeImage, nativeTheme, screen, systemPreferences, webFrameMain,
+  dialog, shell, clipboard, ClipboardItem, net, safeStorage, Notification, nativeImage, nativeTheme, screen, systemPreferences, webFrameMain, webContents,
 } = require('electron');
 const crypto = require('crypto');
 const cookieRej = require('./cookie-reject');
@@ -77,6 +77,11 @@ protocol.registerSchemesAsPrivileged([
 app.setName('Nexa');
 if (process.env.NEXA_SMOKE) app.setPath('userData', path.join(process.env.NEXA_SMOKE, 'profile'));
 if (process.env.NEXA_SMOKE_NOGPU) app.disableHardwareAcceleration();   // tests sans carte graphique (captures)
+// Mode Performance : lu avant le démarrage de Chromium, car ces options ne changent qu'au lancement.
+//  • pas de cache « précédent / suivant » : une page quittée (YouTube…) ne reste pas en mémoire (≈ 300 Mo chacune)
+//  • pas de préchargement de pages (règles de spéculation) : rien ne se charge avant le clic
+const PERF_AT_START = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).perf === true; } catch { return false; } })();
+if (PERF_AT_START) app.commandLine.appendSwitch('disable-features', 'BackForwardCache,Prerender2,SpeculationRulesPrefetchFuture');
 // Identité Windows (barre des tâches, épingles, notifications). Seule la version installée
 // porte l'identifiant de Nexa : la version de développement (electron.exe) en a un autre,
 // sinon Windows confond les deux et affiche le logo et le nom « Electron ».
@@ -443,9 +448,9 @@ function toggleBookmark(tab = activeTab()) {
 }
 
 // Bruitages joués par l'interface (pages/sfx.js)
-const soundCfg = () => ({ enabled: settings.data.sounds !== false, volume: settings.data.soundVolume ?? 0.55, off: settings.data.soundOff || [] });
+const soundCfg = () => ({ enabled: settings.data.sounds !== false && !perfOn(), volume: settings.data.soundVolume ?? 0.55, off: settings.data.soundOff || [] });
 const nexaVersion = () => global.nexaBoot?.version || app.getVersion();
-function sfx(name) { if (settings.data.sounds !== false && win && !win.isDestroyed()) win.webContents.send('sfx', name); }
+function sfx(name) { if (settings.data.sounds !== false && !perfOn() && win && !win.isDestroyed()) win.webContents.send('sfx', name); }
 
 // ─────────────────────────── Onglets ───────────────────────────
 function focusAddress() {
@@ -542,7 +547,8 @@ function discardTab(tab) {
 function discardIdleTabs(force = false, slept = null) {
   const now = Date.now();
   const free = os.freemem() / os.totalmem();
-  const after = free < 0.12 ? 2 * 60 * 1000 : free < 0.25 ? 5 * 60 * 1000 : DISCARD_AFTER;
+  const perf = perfOn();
+  const after = free < 0.12 ? 2 * 60 * 1000 : free < 0.25 || perf ? (perf ? 3 : 5) * 60 * 1000 : DISCARD_AFTER;
   let heavy = null;
   try {
     heavy = new Map(app.getAppMetrics().filter((m) => m.type === 'Tab').map((m) => [m.pid, (m.memory?.privateBytes || m.memory?.workingSetSize || 0) / 1024]));
@@ -552,7 +558,7 @@ function discardIdleTabs(force = false, slept = null) {
     if (!tab.wc || isShown(tab) || tab.audible) continue;
     const idle = now - tab.lastActive;
     let big = false;
-    if (heavy && idle > 3 * 60 * 1000) { try { big = (heavy.get(tab.wc.getOSProcessId()) || 0) > 450; } catch {} }
+    if (heavy && idle > (perf ? 60 : 180) * 1000) { try { big = (heavy.get(tab.wc.getOSProcessId()) || 0) > (perf ? 250 : 450); } catch {} }
     if ((force || idle > after || big) && discardTab(tab)) { n++; slept?.push(tab); }
   }
   return n;
@@ -1124,7 +1130,7 @@ function introGreeting() {
   return n ? `Bonsoir ${n}` : 'Bonsoir';
 }
 function showIntro() {
-  if (settings.data.intro === false || (process.env.NEXA_SMOKE && !process.env.NEXA_SMOKE_INTRO)) return;
+  if (settings.data.intro === false || perfOn() || (process.env.NEXA_SMOKE && !process.env.NEXA_SMOKE_INTRO)) return;
   introView = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'preload-overlay.js'), contextIsolation: true, sandbox: true, spellcheck: false },
   });
@@ -2168,6 +2174,7 @@ function sendState(W) {
       adblock: !!settings.data.adblock && !!blocker,
       vpn: vpn ? vpn.state() : { mode: 'off', status: 'off' },
       voiceOff: voiceOff(),
+      perf: perfOn(),
       extCount: extensions ? extensionList().length : -1,
       blockedTotal: settings.data.blockedTotal || 0,
       trackersTotal: settings.data.trackersTotal || 0,
@@ -2476,6 +2483,9 @@ function setupIpc() {
       case 'memory-info': return { usedMB: await refreshMemory(), totalMB: Math.round(os.totalmem() / 1048576), tabs: order.length, asleep: [...tabs.values()].filter((t) => !t.wc).length };
       case 'memory-free': return freeMemory();
       case 'voice-off': return setVoiceOff(!!arg);
+      case 'perf-set': return isPrivate ? null : setPerf(!!arg);
+      case 'perf-state': return perfInfo();
+      case 'relaunch': if (!isPrivate && !process.env.NEXA_SMOKE) setTimeout(relaunchNexa, 200); return true;
       case 'voice-state': return { off: voiceOff(), wake: wakeWanted() };
       case 'danger-allow': {
         // « Continuer quand même » depuis la page d'alerte : seulement pour cet onglet, pendant la session
@@ -3438,6 +3448,7 @@ const PALETTE_ACTIONS = [
   { id: 'close-others', title: 'Fermer les autres onglets', icon: 'close' },
   { id: 'fullscreen', title: 'Plein écran', icon: 'full', key: 'F11' },
   { id: 'memory', title: 'Libérer la mémoire', icon: 'leaf', sub: 'Met en veille les onglets inactifs', words: ['ram', 'veille'] },
+  { id: 'perf', title: 'Mode Performance', icon: 'leaf', sub: "Garde l'essentiel : coupe l'assistant vocal, les bruitages, endort les onglets plus tôt", words: ['ram', 'mémoire', 'économie', 'rapide', 'léger'] },
   { id: 'adblock', title: 'Activer / couper le bloqueur de pubs', icon: 'shield', words: ['pub', 'adblock'] },
   { id: 'sounds', title: "Activer / couper les sons de l'interface", icon: 'sound', words: ['bruitages', 'son', 'muet'] },
   { id: 'history', title: 'Historique', icon: 'hist', key: 'Ctrl+H' },
@@ -3486,7 +3497,7 @@ function closePalette() {
   activeTab()?.wc?.focus();
   // la palette reste prête quelques minutes (ouverture instantanée), puis libère sa mémoire
   clearTimeout(paletteIdle);
-  paletteIdle = setTimeout(() => { if (!paletteOpen && paletteView) { paletteView.webContents.close(); paletteView = null; } }, 3 * 60 * 1000);
+  paletteIdle = setTimeout(() => { if (!paletteOpen && paletteView) { paletteView.webContents.close(); paletteView = null; } }, perfOn() ? 15000 : 3 * 60 * 1000);
 }
 function paletteData() {
   const hist = new Map();
@@ -3562,6 +3573,7 @@ function runAction(id) {
     case 'duplicate': return tab && createTab(tab.url, { private: tab.private, afterActive: true });
     case 'close-others': { const n = order.filter((x) => x !== activeId); n.forEach((x) => closeTab(x)); toast(n.length ? `${n.length} onglet${n.length > 1 ? 's' : ''} fermé${n.length > 1 ? 's' : ''}` : 'Aucun autre onglet'); return; }
     case 'fullscreen': return win.setFullScreen(!win.isFullScreen());
+    case 'perf': { setPerf(!perfOn()).then((r) => toast(r.perf ? `Mode Performance activé${r.freed > 20 ? ` · ${r.freed >= 1024 ? (r.freed / 1024).toFixed(1).replace('.', ',') + ' Go' : r.freed + ' Mo'} libérés` : ''}${r.restart ? ' · le reste au prochain démarrage de Nexa' : ''}` : `Mode Performance désactivé${r.restart ? ' · effet complet au prochain démarrage' : ''}`)); return; }
     case 'memory': { const n = discardIdleTabs(true); toast(n ? `${n} onglet${n > 1 ? 's' : ''} mis en veille` : 'Rien à libérer'); return; }
     case 'adblock': return setAdblock(!settings.data.adblock);
     case 'sounds': settings.data.sounds = settings.data.sounds === false; settings.save(); pushState(); toast(settings.data.sounds ? 'Sons activés' : 'Sons coupés'); if (settings.data.sounds) setTimeout(() => sfx('on'), 60); return;
@@ -3606,6 +3618,7 @@ function setupTranslator() {
   const localDir = [app.isPackaged && path.join(process.resourcesPath, 'translate'), path.join(__dirname, 'vendor', 'translate')]
     .find((d) => d && fs.existsSync(path.join(d, 'bergamot-translator-worker.wasm'))) || '';
   translator = translateMod.create({ dataDir: app.getPath('userData'), getConfig: () => settings.data.translate, fetchClean: trFetch, localDir });
+  translator.setIdle(perfOn() ? 20000 : 120000);
   ipcMain.handle('nexa-tr-sel', (e, arg) => translateSelection(e.sender, arg));
   ipcMain.on('nexa-tr-copy', (e, text) => {
     if (!tabOfSender(e.sender)) return;
@@ -4107,7 +4120,8 @@ async function findSite(q) {
 // ───── « Hey Nexa » : écoute en continu (dans l'interface), transcription locale ─────
 let wakeBusy = false, wakeCooldown = 0;
 const WAKE_RE = /(?:^|\b(?:hey|he|eh|et|ok|okay|dis|hep|allo|ah|oh|hé|e)\s+)(?:nexa|nexxa|nexah|nexas|nex a|next a|n x a|nexta|nessa|nexo)\b/;
-const voiceOff = () => settings.data.voiceOff === true;   // assistant vocal entièrement coupé (économie de RAM)
+const perfOn = () => settings?.data?.perf === true;          // mode Performance (voir setPerf)
+const voiceOff = () => settings.data.voiceOff === true || perfOn();   // assistant vocal entièrement coupé (économie de RAM)
 function wakeWanted() { return !voiceOff() && settings.data.wake !== false && useWhisper(); }
 function pushWake() {
   const on = wakeWanted();
@@ -4118,6 +4132,7 @@ function pushWake() {
 }
 // Coupe / rallume tout l'assistant vocal : « Hey Nexa », Whisper (≈ 300 Mo), la voix Piper, le micro
 async function setVoiceOff(off) {
+  if (!off && perfOn()) { toast('Mode Performance actif : l’assistant vocal reste coupé'); return { off: true, perf: true, before: 0, after: 0, freed: 0 }; }
   const before = await refreshMemory(true);
   settings.data.voiceOff = !!off;
   settings.save();
@@ -4134,6 +4149,43 @@ async function setVoiceOff(off) {
   const after = await refreshMemory(true);
   return { off: voiceOff(), before, after, freed: Math.max(0, before - after) };
 }
+// ───── Mode Performance : l'essentiel du navigateur, rien de ce qui tourne en plus ─────
+// Coupé tout de suite : assistant vocal (Whisper ≈ 300 Mo, voix Piper, micro de « Hey Nexa »), bruitages,
+// animation d'ouverture. Plus serré : onglets endormis après 3 min (1 min s'ils dépassent 250 Mo), palette
+// et traduction hors ligne libérées 15-20 s après usage. Au prochain lancement : ni cache précédent/suivant,
+// ni préchargement (PERF_AT_START). Restent : pages, bloqueur de pubs (il allège les pages), sécurité, VPN.
+async function setPerf(on) {
+  on = !!on;
+  if (process.env.NEXA_SMOKE) console.log('PERF set', on, new Error().stack.split('\n').slice(2, 6).map((x) => x.trim()).join(' | '));
+  const before = await refreshMemory(true);
+  settings.data.perf = on;
+  settings.flush();
+  translator?.setIdle?.(on ? 20000 : 120000);
+  if (on) {
+    if (assistantView) hideAssistant();
+    try { voiceStop(true); } catch {}
+    stopPiper();
+    ai.whisper.setKeep(false);
+    ai.whisper.stop();
+    translator?.stopIdle?.();
+    if (paletteView && !paletteOpen) { clearTimeout(paletteIdle); paletteView.webContents.close(); paletteView = null; }
+    discardIdleTabs(false);
+  }
+  pushWake();
+  pushState();
+  await new Promise((r) => setTimeout(r, on ? 1500 : 300));
+  const after = await refreshMemory(true);
+  const r = { ...perfInfo(), before, after, freed: Math.max(0, before - after) };
+  if (process.env.NEXA_SMOKE) console.log('PERF', JSON.stringify(r));
+  return r;
+}
+const perfInfo = () => ({ perf: perfOn(), restart: perfOn() !== PERF_AT_START });
+function relaunchNexa() {
+  settings.flush();
+  app.relaunch();
+  app.quit();
+}
+
 async function onWakeAudio(wav) {
   if (!wakeWanted() || assistantView || wakeBusy || Date.now() < wakeCooldown) return;
   wakeBusy = true;
@@ -4252,13 +4304,14 @@ function memQuery() {
     memQueue.push(done);
     try { memHelper.stdin.write(MEM_PS(process.pid) + '\n'); } catch { done(null); }
     // pas de processus qui traîne : on le ferme après 45 s sans demande
-    clearTimeout(memIdle); memIdle = setTimeout(() => { try { memHelper?.kill(); } catch {} memHelper = null; }, 45000);
+    clearTimeout(memIdle); memIdle = setTimeout(() => { try { memHelper?.kill(); } catch {} memHelper = null; }, perfOn() ? 5000 : 45000);
   });
 }
 // La vraie mesure coûte ~1 s de travail à Windows : au plus une par minute (ou à la demande).
 // Entre deux, on extrapole depuis les compteurs d'Electron, calibrés sur la dernière mesure.
 async function refreshMemory(force = false) {
-  if (!force && Date.now() - memCache.at < 60000) return memoryUsedMB();
+  // mode Performance : vraie mesure toutes les 5 min seulement (le PowerShell de mesure pèse ≈ 30 Mo)
+  if (!force && Date.now() - memCache.at < (perfOn() ? 300000 : 60000)) return memoryUsedMB();
   const kb = chromiumPrivateKB();
   const bytes = await memQuery();
   if (bytes > 0) memCache = { mb: Math.round(bytes / 1048576), at: Date.now(), ratio: kb ? bytes / 1024 / kb : memCache.ratio, kb };
@@ -4501,7 +4554,7 @@ function prefsGet() {
     intro: d.intro !== false, wake: d.wake !== false, whisper: d.whisper !== false, uiTheme: d.uiTheme || 'dark',
     httpsFirst: d.httpsFirst !== false, cleanLinks: d.cleanLinks !== false, safeBrowsing: d.safeBrowsing !== false, secureDns: d.secureDns !== false, dangerLists: shield.listCount,
     ramLimit: Number(d.ramLimit) || 0, totalRam: Math.round(os.totalmem() / 1048576), ramUsed: memoryUsedMB(),
-    aiStatus: ai.status(), version: nexaVersion(),
+    aiStatus: ai.status(), version: nexaVersion(), ...perfInfo(),
   };
 }
 function prefsSet(patch) {
@@ -4816,7 +4869,40 @@ function runSmoke(dir) {
         if (r) { await new Promise((ok) => setTimeout(ok, 300)); for (const type of ['mouseDown', 'mouseUp']) t.wc.sendInputEvent({ type, x: Math.round(r.x), y: Math.round(r.y), button: 'left', clickCount: 1 }); await new Promise((ok) => setTimeout(ok, 4000)); }
       }
       else if (s.startsWith('idle:')) { const ms = Number(s.slice(5)) * 60000; for (const t of tabs.values()) if (!isShown(t)) t.lastActive -= ms; console.log('IDLE endormis', discardIdleTabs(false)); }
+      else if (s.startsWith('perf:')) await setPerf(s.slice(5) === 'on');
+      else if (s.startsWith('pref:')) { const [k, v] = s.slice(5).split('='); console.log('PREF', k, JSON.stringify(prefsSet({ [k]: v === 'true' ? true : v === 'false' ? false : isNaN(Number(v)) ? v : Number(v) })[k])); }
       else if (s === 'memest') console.log('MEMEST', memoryUsedMB());
+      else if (s === 'memmap') {   // tests : RAM par processus (ensemble de travail privé, comme le Gestionnaire des tâches)
+        const owners = new Map();
+        for (const w of webContents.getAllWebContents()) { const pid = w.getOSProcessId?.(); if (!pid) continue; const u = w.getURL() || ''; owners.set(pid, [...(owners.get(pid) || []), `${w.getType()}:${u.replace(/^file:.*[\\/]/, 'file:').slice(0, 50)}`]); }
+        const ms = app.getAppMetrics(), info = new Map(ms.map((m) => [m.pid, m]));
+        const ps = `$k=@{};Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name | % { $k[[int]$_.ProcessId]=$_ };$ids=@(${ms.map((m) => m.pid).join(',')});foreach($p in $k.Values){ if($p.ParentProcessId -eq ${process.pid} -and $ids -notcontains $p.ProcessId){$ids+=[int]$p.ProcessId} };Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ? { $ids -contains $_.IDProcess } | % { '' + $_.IDProcess + ' ' + [math]::Round($_.WorkingSetPrivate/1MB) + ' ' + $k[[int]$_.IDProcess].Name }`;
+        const rows = require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { encoding: 'utf8' }).trim().split(/\r?\n/).map((l) => l.trim().split(' ')).map(([pid, mb, name]) => ({ pid: Number(pid), mb: Number(mb), name }));
+        let tot = 0;
+        for (const r of rows.sort((a, b) => b.mb - a.mb)) {
+          if (/^powershell/i.test(r.name) && !info.has(r.pid) && r.mb < 120) { console.log('MEMMAP', String(r.mb).padStart(5), 'Mo (mesure)', r.name); continue; }
+          tot += r.mb;
+          const m = info.get(r.pid);
+          console.log('MEMMAP', String(r.mb).padStart(5), 'Mo', (m ? m.type : 'externe').padEnd(8), m?.serviceName || (m ? '' : r.name), (owners.get(r.pid) || []).join(' + '));
+        }
+        console.log('MEMMAP total', tot, 'Mo (comme le Gestionnaire des tâches)');
+        for (const ses of new Set([mainSession, ...allSessions()].filter(Boolean))) { try { for (const [id, w] of Object.entries(ses.serviceWorkers.getAllRunning())) console.log('MEMMAP  sw', id, w.scope, 'pid?', w.renderProcessId); } catch {} }
+      }
+      else if (s === 'memest') console.log('MEMEST', memoryUsedMB());
+      else if (s === 'memmap') {   // tests : RAM par processus, avec ce qui tourne dedans
+        const owners = new Map();
+        for (const w of webContents.getAllWebContents()) { const pid = w.getOSProcessId?.(); if (!pid) continue; const u = w.getURL() || ''; owners.set(pid, [...(owners.get(pid) || []), `${w.getType()}:${u.replace(/^file:.*[\\/]/, 'file:').slice(0, 60)}`]); }
+        const ms = app.getAppMetrics();
+        let tot = 0;
+        for (const m of ms.sort((a, b) => (b.memory.privateBytes || 0) - (a.memory.privateBytes || 0))) {
+          const mb = Math.round((m.memory.privateBytes || m.memory.workingSetSize) / 1024); tot += mb;
+          console.log('MEMMAP', String(mb).padStart(5), 'Mo', m.type.padEnd(8), m.serviceName || '', (owners.get(m.pid) || []).join(' + '));
+        }
+        const out = require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.Name -notmatch 'electron|Nexa' } | ForEach-Object { $_.Name + ' ' + [math]::Round($_.PrivatePageCount/1MB) }`], { encoding: 'utf8' }).trim();
+        if (out) for (const l of out.split(/\r?\n/)) { console.log('MEMMAP  ext', l); tot += Number(l.split(' ').pop()) || 0; }
+        const mu = process.memoryUsage();
+        console.log('MEMMAP total', tot, 'Mo · main heap', Math.round(mu.heapUsed / 1048576), 'Mo, external', Math.round(mu.external / 1048576), 'Mo, arrayBuffers', Math.round(mu.arrayBuffers / 1048576), 'Mo');
+      }
       else if (s === 'memcmp') {
         const ms = app.getAppMetrics();
         const ws = ms.reduce((a, m) => a + (m.memory?.workingSetSize || 0), 0), pb = ms.reduce((a, m) => a + (m.memory?.privateBytes || 0), 0);

@@ -799,10 +799,41 @@ $('#voice-btn').onclick = async () => {
   b.classList.remove('busy');
   if (r) {
     paintVoice(r.off);
-    $('#mem-txt').textContent = r.off ? (r.freed > 20 ? `Assistant coupé · ${go(r.freed)} libérés` : 'Assistant vocal coupé') : `Assistant rallumé · ${go(r.after)}`;
+    $('#mem-txt').textContent = r.perf ? 'Coupé par le mode Performance' : r.off ? (r.freed > 20 ? `Assistant coupé · ${go(r.freed)} libérés` : 'Assistant vocal coupé') : `Assistant rallumé · ${go(r.after)}`;
   }
   setTimeout(renderMem, 5000);
 };
+
+// ───── Mode Performance : l'essentiel du navigateur ─────
+const PERF_MSG = "Coupe l'assistant vocal (Whisper ≈ 300 Mo, voix, micro de « Hey Nexa »), les bruitages et l'animation d'ouverture ; endort les onglets inactifs après 3 min (1 min au-delà de 250 Mo) ; libère vite la palette et la traduction hors ligne. Au démarrage suivant : les pages quittées ne restent plus en mémoire pour le retour arrière, et rien n'est préchargé. Le bloqueur de pubs, la sécurité et le VPN restent actifs.";
+function paintPerf(p) {
+  if (!p) return;
+  const b = $('#perf-btn');
+  b.classList.toggle('on', !!p.perf);
+  b.setAttribute('aria-pressed', String(!!p.perf));
+  b.title = p.perf ? 'Mode Performance activé · cliquer pour le désactiver' : "Mode Performance · garder l'essentiel et libérer la mémoire";
+  $('#p-perf').checked = !!p.perf;
+  $('#perf-msg').textContent = PERF_MSG;
+  $('#perf-restart').hidden = !p.restart;
+  if (p.perf) paintVoice(true);
+}
+async function setPerfMode(on) {
+  const b = $('#perf-btn');
+  if (b.classList.contains('busy')) return;
+  b.classList.add('busy'); sfx(on ? 'open' : 'close');
+  $('#mem-txt').textContent = on ? 'Mode Performance…' : 'Mode normal…';
+  const r = await nexa.call('perf-set', on).catch(() => null);
+  b.classList.remove('busy');
+  if (!r) return;
+  paintPerf(r);
+  const v = await nexa.call('voice-state').catch(() => null); if (v) paintVoice(v.off);
+  $('#mem-txt').textContent = r.perf ? (r.freed > 20 ? `Mode Performance · ${go(r.freed)} libérés` : 'Mode Performance activé') : 'Mode Performance désactivé';
+  setTimeout(renderMem, 5000);
+}
+nexa.call('perf-state').then(paintPerf).catch(() => {});
+$('#perf-btn').onclick = () => setPerfMode(!$('#perf-btn').classList.contains('on'));
+$('#p-perf').onchange = (e) => setPerfMode(e.target.checked);
+$('#perf-relaunch').onclick = () => { $('#perf-relaunch').disabled = true; $('#perf-relaunch').textContent = 'Redémarrage…'; nexa.call('relaunch').catch(() => {}); };
 
 defaultAsk();
 renderMem();
