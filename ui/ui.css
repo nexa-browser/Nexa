@@ -307,3 +307,39 @@ body.private #omnibox { background: #1d1c22; }
 
 /* macOS : place pour les feux tricolores à gauche, pas de boutons Windows à droite */
 .os-darwin #tabstrip { padding: 0 10px 0 82px; }
+
+/* ───────── Écran scindé ───────── */
+#split.on { color: var(--text); background: var(--bg-3); }
+#split-ui { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#split-ui[hidden] { display: none; }
+.pane-head { position: fixed; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; pointer-events: auto;
+  color: var(--text-3); font-size: 12px; border-radius: 10px 10px 0 0; cursor: default; transition: color .15s; }
+.pane-head[hidden] { display: none; }
+.pane-head::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px;
+  background: var(--accent); opacity: 0; transform: scaleX(.4); transition: opacity .2s, transform .25s cubic-bezier(.2, .9, .3, 1.1); }
+.pane-head.focused { color: var(--text); }
+.pane-head.focused::after { opacity: .55; transform: none; }
+.pane-head .fav { width: 14px; height: 14px; flex: none; border-radius: 4px; background: var(--bg-3); overflow: hidden; }
+.pane-head .fav img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pane-head .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane-head .acts { display: flex; gap: 2px; opacity: .55; transition: opacity .15s; }
+.pane-head:hover .acts, .pane-head.focused .acts { opacity: 1; }
+.pane-head .btn.small { width: 24px; height: 24px; border-radius: 7px; }
+.pane-head .btn.small .ico { width: 14px; height: 14px; }
+#split-handle { position: fixed; pointer-events: auto; cursor: col-resize; display: grid; place-items: center; }
+#split-ui[data-mode="preview"] #split-handle { display: none; }
+#split-handle .grip { width: 4px; height: 44px; border-radius: 3px; background: var(--bg-4); transition: background .15s, height .2s, width .15s; }
+#split-handle:hover .grip, body.split-resizing #split-handle .grip { background: var(--accent); height: 72px; width: 5px; }
+body.split-resizing, body.split-resizing * { cursor: col-resize !important; }
+#split-drop { position: fixed; display: none; padding: 0; }
+#split-ui[data-mode="preview"] #split-drop { display: block; }
+#split-drop .drop-in { position: absolute; inset: 0; border-radius: 14px; border: 1.5px dashed var(--line-2); background: color-mix(in srgb, var(--bg-2) 70%, transparent);
+  display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--text-2); font-size: 13px; text-align: center; padding: 20px;
+  animation: drop-in .22s cubic-bezier(.2, .9, .3, 1.1) both; }
+#split-drop .drop-in .ico { width: 28px; height: 28px; color: var(--text); }
+@keyframes drop-in { from { opacity: 0; transform: scale(.97); } }
+body.tab-splitting #tear-hint { opacity: 0 !important; }
+.tab.split-mate { background: var(--bg-2); color: var(--text-2); }
+.tab.in-split .title::before { content: ""; display: inline-block; width: 7px; height: 9px; margin-right: 6px; vertical-align: -1px;
+  border: 1.4px solid currentColor; border-radius: 2px; opacity: .55;
+  background: linear-gradient(90deg, transparent 2.4px, currentColor 2.4px, currentColor 3.6px, transparent 3.6px); }

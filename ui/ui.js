@@ -38,7 +38,8 @@ const TEAR_Y = 56;
 function tabPointerDown(e, id, el) {
   if (e.button !== 0 || e.target.closest('.close, .audio') || drag) return;
   if (state?.activeId !== id) { sfx('tick'); api.send('activate', id); }
-  drag = { id, el, x0: e.clientX, y0: e.clientY, pid: e.pointerId, started: false, to: -1, tear: false };
+  // prev : l'onglet affiché avant le clic (il restera à gauche si l'onglet est lâché sur la moitié droite)
+  drag = { id, el, x0: e.clientX, y0: e.clientY, pid: e.pointerId, started: false, to: -1, tear: false, zone: false, prev: state?.activeId };
   try { el.setPointerCapture(e.pointerId); } catch {}
 }
 function startTabDrag() {
@@ -72,6 +73,16 @@ function tabPointerMove(e) {
     document.body.classList.toggle('tab-tearing', outside);
     if (outside) sfx('tick');
   }
+  // lâché sur la moitié droite de la page → écran scindé (aperçu en direct pendant le glisser)
+  const pageTop = $('#toolbar').getBoundingClientRect().bottom;
+  const zone = drag.tear && (state?.tabs.length || 0) > 1 && e.clientY > pageTop + 16 && e.clientY < innerHeight - 4
+    && e.clientX > innerWidth / 2 && e.clientX < innerWidth - 4;
+  if (zone !== drag.zone) {
+    drag.zone = zone;
+    document.body.classList.toggle('tab-splitting', zone);
+    api.send('split-preview', zone ? { id: drag.id, left: drag.prev } : null);
+    if (zone) sfx('tick');
+  }
   const minDx = rects[drag.lo].left - rect.left, maxDx = rects[drag.hi].right - rect.right;
   const cx = Math.max(minDx, Math.min(maxDx, dx));
   const lift = drag.tear ? Math.max(-14, Math.min(dy, 22)) : Math.max(-3, Math.min(dy * 0.15, 6));
@@ -102,6 +113,11 @@ function tabPointerUp(e) {
   if (!d.started) return;
   document.body.classList.remove('tab-dragging', 'tab-tearing');
   const reset = () => d.els.forEach((x) => { x.classList.remove('shifting', 'lifted', 'tearing'); x.style.transform = ''; });
+  if (d.zone) {
+    document.body.classList.remove('tab-splitting');
+    if (e.type === 'pointerup') { reset(); sfx('pop'); api.send('split-tab', { id: d.id, left: d.prev }); return; }
+    api.send('split-preview', null);
+  }
   if (d.tear && e.type === 'pointerup') {
     reset();
     sfx('pop');
@@ -164,6 +180,10 @@ function renderTabs() {
     el.classList.toggle('pinned', !!t.pinned);
     el.classList.toggle('loading', t.loading && !isHome(t.url));
     el.classList.toggle('asleep', !!t.asleep);
+    // écran scindé : les deux onglets de la paire se reconnaissent dans la barre
+    const sp = state.split;
+    el.classList.toggle('in-split', !!sp && (sp.a === t.id || sp.b === t.id));
+    el.classList.toggle('split-mate', !!sp?.shown && t.id !== state.activeId && (sp.a === t.id || sp.b === t.id));
     const title = t.title || (isHome(t.url) ? 'Nouvel onglet' : t.url);
     const titleEl = el.querySelector('.title');
     if (titleEl.textContent !== title) titleEl.textContent = title;
@@ -461,8 +481,95 @@ api.on('toast', (msg) => {
 api.on('state', (s) => {
   state = s;
   if (s.sounds) window.NexaSfx?.config(s.sounds);
-  renderSpaces(); renderTabs(); renderToolbar();
+  renderSpaces(); renderTabs(); renderToolbar(); renderSplit();
 });
+
+// ───────── Écran scindé : en-têtes des panneaux, poignée, zone de dépôt ─────────
+// main.js place les deux pages ; il envoie leur géométrie et la barre dessine autour (dans les marges).
+let splitGeo = null;
+const pos = (el, x, y, w, h) => Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+api.on('split-layout', (g) => { splitGeo = g; renderSplit(); });
+$('#split').onclick = () => { sfx('tap'); api.send('split-menu'); };
+function paneHead(el, id, side) {
+  const t = state?.tabs.find((x) => x.id === id);
+  if (!t) { el.hidden = true; return; }
+  el.hidden = false;
+  el.dataset.id = id;
+  el.classList.toggle('focused', id === state.activeId);
+  const title = t.title || (isHome(t.url) ? 'Nouvel onglet' : t.url);
+  const key = [title, t.favicon, side, splitGeo.mode].join('|');
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.textContent = '';
+  const fav = document.createElement('span'); fav.className = 'fav';
+  if (t.favicon) { const img = document.createElement('img'); img.src = t.favicon; img.onerror = () => img.remove(); fav.append(img); }
+  const tt = document.createElement('span'); tt.className = 't'; tt.textContent = title;
+  el.append(fav, tt);
+  if (splitGeo.mode !== 'split') return;
+  const acts = document.createElement('span'); acts.className = 'acts';
+  const b = (act, ico, tip) => { const x = document.createElement('button'); x.className = 'btn small'; x.dataset.act = act; x.title = tip; x.innerHTML = svg(ico); acts.append(x); };
+  if (side === 'r') { b('notes', 'i-notes', 'Bloc-notes dans ce panneau'); b('planning', 'i-cal', 'Planning dans ce panneau'); }
+  b('swap', 'i-swap', 'Permuter gauche / droite (Ctrl+Maj+X)');
+  b('solo', 'i-solo', "Détacher : revenir à un onglet normal (Ctrl+Maj+E)");
+  el.append(acts);
+}
+for (const el of [$('#ph-l'), $('#ph-r')]) {
+  el.addEventListener('pointerdown', (e) => {
+    const act = e.target.closest('button')?.dataset.act;
+    const id = Number(el.dataset.id);
+    if (!act) { if (id !== state?.activeId) { sfx('tick'); api.send('split-focus', id); } return; }
+    e.stopPropagation();
+  });
+  el.addEventListener('click', (e) => {
+    const act = e.target.closest('button')?.dataset.act;
+    if (!act) return;
+    sfx('tap');
+    if (act === 'swap') api.send('split-swap');
+    else if (act === 'solo') api.send('split-exit', Number(el.dataset.id));
+    else api.send('split-open', act);
+  });
+}
+function renderSplit() {
+  const ui = $('#split-ui'), g = splitGeo;
+  $('#split').classList.toggle('on', !!state?.split?.shown);
+  if (!g || !state) { ui.hidden = true; document.body.classList.remove('split-on'); return; }
+  ui.hidden = false;
+  document.body.classList.toggle('split-on', g.mode === 'split');
+  ui.dataset.mode = g.mode;
+  const { L, R, top, head, gap } = g;
+  pos($('#ph-l'), L.x, top, L.width, head);
+  pos($('#ph-r'), R.x, top, R.width, head);
+  paneHead($('#ph-l'), g.a, 'l');
+  if (g.mode === 'split') paneHead($('#ph-r'), g.b, 'r'); else $('#ph-r').hidden = true;
+  pos($('#split-handle'), L.x + L.width, top, gap, L.y + L.height - top);
+  pos($('#split-drop'), R.x, top, R.width, R.y + R.height - top);
+}
+// poignée : glisser pour redimensionner, double-clic pour revenir à 50 / 50
+{
+  const h = $('#split-handle');
+  let rs = null, raf = 0, want = 0.5;
+  h.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !splitGeo) return;
+    rs = { pid: e.pointerId };
+    try { h.setPointerCapture(e.pointerId); } catch {}
+    document.body.classList.add('split-resizing');
+  });
+  h.addEventListener('pointermove', (e) => {
+    if (!rs || e.pointerId !== rs.pid || !splitGeo) return;
+    const { x0, w0, gap } = splitGeo;
+    want = (e.clientX - x0 - gap / 2) / Math.max(1, w0 - gap);
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; api.send('split-ratio', want); });
+  });
+  const end = (e) => {
+    if (!rs || (e.pointerId != null && e.pointerId !== rs.pid)) return;
+    try { h.releasePointerCapture(rs.pid); } catch {}
+    rs = null;
+    document.body.classList.remove('split-resizing');
+  };
+  h.addEventListener('pointerup', end);
+  h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', () => { sfx('tick'); api.send('split-ratio', 0.5); });
+}
 
 // ───────── « Hey Nexa » : écoute discrète en continu ─────────
 // Seuls les bouts de parole sont envoyés à Whisper (en local), jamais sur Internet.

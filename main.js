@@ -146,18 +146,20 @@ let activeId = null;
 const closedTabs = [];
 let findOpen = false;
 let htmlFullscreen = false;
+let split = null;             // écran scindé de la fenêtre courante : { a: onglet gauche, b: onglet droit, ratio }
 // Plusieurs fenêtres : chaque fenêtre a son contexte (onglets, onglet actif…). Les variables
 // globales ci-dessus sont celles de la fenêtre « courante » ; on bascule au focus / à chaque événement.
 const wins = [];
 let cur = null;
-function saveCtx() { if (cur) Object.assign(cur, { win, order, activeId, findOpen, htmlFullscreen }); }
+function saveCtx() { if (cur) Object.assign(cur, { win, order, activeId, findOpen, htmlFullscreen, split }); }
 function useCtx(W, { overlays = true } = {}) {
   if (!W || W === cur || W.win.isDestroyed()) return;
   saveCtx();
   const prev = win;
-  cur = W; ({ win, order, activeId, findOpen, htmlFullscreen } = W);
+  cur = W; ({ win, order, activeId, findOpen, htmlFullscreen } = W); split = W.split || null;
   if (!overlays) return;
   if (paletteOpen) closePalette();
+  if (peek && peek.W !== W) closePeek();
   if (assistantView && prev && !prev.isDestroyed()) {
     try { prev.contentView.removeChildView(assistantView); } catch {}
     win.contentView.addChildView(assistantView); layoutAssistant();
@@ -171,7 +173,10 @@ function inCtx(W, fn) {   // exécute fn dans le contexte d'une autre fenêtre, 
   try { return fn(); } finally { if (back && !back.win.isDestroyed()) useCtx(back, { overlays: false }); }
 }
 const ctxActive = (W) => (W === cur ? activeId : W?.activeId);
-const isShown = (t) => !!t && t.id === ctxActive(t.W);   // onglet affiché dans sa fenêtre
+const ctxSplit = (W) => (W === cur ? split : W?.split) || null;
+const inSplit = (id, S = split) => !!S && (S.a === id || S.b === id);
+// onglet affiché dans sa fenêtre (seul, ou l'un des deux panneaux de l'écran scindé)
+const isShown = (t) => !!t && (t.id === ctxActive(t.W) || (inSplit(t.id, ctxSplit(t.W)) && inSplit(ctxActive(t.W), ctxSplit(t.W))));
 const orphan = (t) => !!t?.W && t.W.win.isDestroyed();     // onglet resté d'une fenêtre déjà détruite
 function dropOrphan(tab) {   // range un onglet dont la fenêtre n'existe plus, sans toucher à l'interface
   tabs.delete(tab.id);
@@ -635,14 +640,28 @@ function wireTab(tab) {
       tab.lastGesture = Date.now();
       tab.gestureUsed = false;
     }
+    if (ev.type === 'mouseDown' || ev.type === 'touchStart' || ev.type === 'gestureTap') {
+      tab.lastClick = { t: Date.now(), middle: ev.button === 'middle' };
+      // écran scindé : cliquer dans un panneau lui donne le clavier, la barre d'adresse et Ctrl+F
+      if (tab.W && tab.W !== cur) useCtx(tab.W);
+      if (tab.id !== activeId && inSplit(tab.id) && inSplit(activeId)) focusPane(tab.id);
+    }
   });
 
-  wc.setWindowOpenHandler(({ url, disposition }) => {
+  wc.setWindowOpenHandler(({ url, disposition, features }) => {
     if (settings.data.adblock) {
       const fresh = !tab.gestureUsed && Date.now() - tab.lastGesture < GESTURE_WINDOW;
       if (!fresh || isAdUrl(url, tab.url)) return stealthBlockPopup(tab);
     }
     tab.gestureUsed = true;
+    // Maj+clic (ou clic molette si activé) sur un lien → aperçu flottant, sans nouvel onglet.
+    // Chromium transforme un Maj+clic en « nouvelle fenêtre » sans options (une vraie pop-up a des options : taille…).
+    const click = tab.lastClick && Date.now() - tab.lastClick.t < 1500 ? tab.lastClick : null;
+    if (click && isWeb(url) && ((disposition === 'new-window' && !click.middle && !features) || (disposition === 'background-tab' && click.middle && settings.data.peekMiddle))) {
+      tab.lastClick = null;
+      openPeek(url, tab);
+      return { action: 'deny' };
+    }
     if (disposition === 'new-window') {
       return {
         action: 'allow',
@@ -788,6 +807,9 @@ function closeTab(id) {
   if (tab.W && tab.W !== cur) return inCtx(tab.W, () => closeTab(id));
   if (!tab.private && tab.url) closedTabs.push(tab.url);
   if (closedTabs.length > 25) closedTabs.shift();
+  // panneau de l'écran scindé fermé : l'autre panneau reprend toute la place
+  const splitMate = inSplit(id) ? (split.a === id ? split.b : split.a) : null;
+  if (splitMate != null) split = null;
 
   const i = order.indexOf(id);
   order.splice(i, 1);
@@ -804,8 +826,8 @@ function closeTab(id) {
     privateSession.clearCache().catch(() => {});
   }
   if (order.length === 0) { win.close(); return; }
-  if (activeId === id) activateTab(order[Math.min(i, order.length - 1)]);
-  else pushState();
+  if (activeId === id) activateTab(tabs.has(splitMate) ? splitMate : order[Math.min(i, order.length - 1)]);
+  else { if (splitMate != null) layout(); pushState(); }
 }
 
 function cycleTab(delta) {
@@ -820,19 +842,262 @@ function layout() {
   const full = htmlFullscreen;
   const top = full ? 0 : STRIP_H + TOOLBAR_H + (findOpen ? FIND_H : 0);
   const inset = full ? 0 : (w < 900 || h < 640 ? 4 : INSET);   // petits écrans : la page prend toute la place
+  if (split && !(order.includes(split.a) && order.includes(split.b) && split.a !== split.b)) split = null;   // onglet fermé, parti…
+  const S = split && !full && inSplit(activeId) ? split : null;
+  const P = !S && !full && splitPreview?.W === cur && tabs.get(splitPreview.left)?.view ? splitPreview : null;
+  const geo = S || P ? splitGeometry(w, h, top, inset, S ? S.ratio : 0.5) : null;
   for (const id of order) {
     const tab = tabs.get(id);
     if (!tab?.view) continue;
-    if (tab.id === activeId) {
+    const r = S ? (id === S.a ? geo.L : id === S.b ? geo.R : null)
+      : P ? (id === P.left ? geo.L : null)
+      : id === activeId ? { x: inset, y: top, width: Math.max(0, w - inset * 2), height: Math.max(0, h - top - inset) } : null;
+    if (r) {
       tab.view.setBorderRadius(full ? 0 : RADIUS);
-      tab.view.setBounds({ x: inset, y: top, width: Math.max(0, w - inset * 2), height: Math.max(0, h - top - inset) });
+      tab.view.setBounds(r);
       tab.view.setVisible(true);
     } else {
       tab.view.setVisible(false);
     }
   }
+  sendSplitLayout(S, P, geo);
   layoutAssistant();
+  layoutPeek();
   layoutOverlays();
+}
+
+// ─────────────────────────── Écran scindé (deux onglets côte à côte) ───────────────────────────
+// Les deux pages sont deux WebContentsView de la même fenêtre, placées à gauche et à droite.
+// L'onglet « actif » est le panneau qui a le focus : il reçoit la barre d'adresse, Ctrl+F, les raccourcis.
+// Les en-têtes des panneaux et la poignée sont dessinés par la barre (ui.js) dans l'espace laissé libre.
+const SPLIT_GAP = 12, SPLIT_HEAD = 30, SPLIT_MIN = 300;
+let splitPreview = null;   // { W, left } : un onglet est glissé vers la moitié droite
+function splitGeometry(w, h, top, inset, ratio) {
+  const x0 = inset, w0 = Math.max(0, w - inset * 2), avail = Math.max(0, w0 - SPLIT_GAP);
+  const min = Math.min(SPLIT_MIN, avail / 2);
+  const lw = Math.round(Math.max(min, Math.min(avail - min, avail * ratio)));
+  const y = top + SPLIT_HEAD, H = Math.max(0, h - y - inset);
+  return { top, x0, w0, L: { x: x0, y, width: lw, height: H }, R: { x: x0 + lw + SPLIT_GAP, y, width: avail - lw, height: H } };
+}
+function sendSplitLayout(S, P, geo) {
+  if (!cur || !win || win.isDestroyed()) return;
+  const msg = geo ? { mode: S ? 'split' : 'preview', a: S ? S.a : P.left, b: S ? S.b : null, active: activeId, top: geo.top, head: SPLIT_HEAD, gap: SPLIT_GAP, x0: geo.x0, w0: geo.w0, L: geo.L, R: geo.R } : null;
+  const key = JSON.stringify(msg);
+  if (cur.splitKey === key) return;
+  cur.splitKey = key;
+  win.webContents.send('split-layout', msg);
+}
+// l'onglet le plus récemment utilisé, autre que `id` (sinon un nouvel onglet)
+function splitPartner(id, create = true) {
+  let best = null;
+  for (const x of order) {
+    if (x === id) continue;
+    if (best == null || (tabs.get(x)?.lastActive || 0) > (tabs.get(best)?.lastActive || 0)) best = x;
+  }
+  if (best == null && create) best = createTab(HOME_URL, { background: true, afterActive: true, silent: true }).id;
+  return best;
+}
+function splitWith(rightId, leftId = activeId, { focus = 'right' } = {}) {
+  const R = tabs.get(rightId), L = tabs.get(leftId);
+  if (!R || !L || R === L) return;
+  if (R.W !== cur || L.W !== cur) { toast('Les deux onglets doivent être dans la même fenêtre'); return; }
+  splitPreview = null;
+  if (!R.pinned && !L.pinned) {   // dans la barre, les deux onglets se suivent : gauche puis droite
+    order.splice(order.indexOf(rightId), 1);
+    order.splice(order.indexOf(leftId) + 1, 0, rightId);
+  }
+  split = { a: leftId, b: rightId, ratio: split && (inSplit(leftId) || inSplit(rightId)) ? split.ratio : 0.5 };
+  if (!L.wc) mountTab(L);
+  if (!R.wc) mountTab(R);
+  if (findOpen) closeFind();
+  sfx('pop');
+  activateTab(focus === 'left' ? leftId : rightId);
+  if (process.env.NEXA_SMOKE) console.log('SPLIT', leftId, rightId);
+}
+function unsplit(keepId = activeId) {
+  if (!split) return;
+  split = null; splitPreview = null;
+  sfx('pop');
+  if (tabs.has(keepId) && keepId !== activeId) activateTab(keepId);
+  else { layout(); pushState(); }
+}
+function swapSplit() {
+  if (!split) return;
+  const { a, b } = split;
+  split.a = b; split.b = a;
+  const i = order.indexOf(a), j = order.indexOf(b);
+  if (Math.abs(i - j) === 1 && !tabs.get(a)?.pinned && !tabs.get(b)?.pinned) { order[i] = b; order[j] = a; }
+  sfx('tick');
+  layout(); pushState();
+}
+// change de panneau sans rien recharger : la barre d'adresse et Ctrl+F suivent
+function focusPane(id, giveFocus = false) {
+  const tab = tabs.get(id);
+  if (!tab || id === activeId) return;
+  const prev = activeTab();
+  if (prev) prev.lastActive = Date.now();
+  activeId = id; tab.lastActive = Date.now();
+  if (findOpen) { prev?.wc?.stopFindInPage('clearSelection'); findOpen = false; win.webContents.send('find-close'); }
+  try { if (extOk(tab)) extensions?.selectTab(tab.wc); } catch {}
+  layout(); pushState();
+  if (giveFocus) tab.wc?.focus();
+}
+function toggleSplit() {
+  if (split && inSplit(activeId)) return unsplit(activeId);
+  splitWith(splitPartner(activeId), activeId, { focus: 'left' });
+}
+// Bloc-notes ou Planning dans le panneau de droite, en un clic
+function splitInternal(view) {
+  const url = NOTES_URL + (view === 'planning' ? '?view=planning' : '');
+  const shown = split && inSplit(activeId);
+  let left = shown ? split.a : activeId;
+  let t = [...tabs.values()].find((x) => x.W === cur && (x.url || '').startsWith(NOTES_URL) && !x.private);
+  if (t && t.id === left) left = shown ? split.b : splitPartner(t.id);
+  if (t?.wc) t.wc.executeJavaScript(view === 'planning' ? 'window.nexaShowPlanning && window.nexaShowPlanning()' : 'window.nexaShowNotes && window.nexaShowNotes()').catch(() => {});
+  else if (t) { t.url = url; t.navEntries = null; }
+  else t = createTab(url, { background: true, afterActive: true, silent: true });
+  if (left == null || left === t.id) return;
+  splitWith(t.id, left, { focus: 'right' });
+}
+function showSplitMenu() {
+  const shown = split && inSplit(activeId);
+  const short = (x) => (x.length > 46 ? x.slice(0, 45) + '…' : x);
+  const others = order.filter((id) => id !== activeId).map((id) => tabs.get(id)).filter(Boolean);
+  const prev = splitPartner(activeId, false);
+  Menu.buildFromTemplate([
+    ...(shown ? [
+      { label: 'Permuter gauche / droite', accelerator: 'Ctrl+Shift+X', registerAccelerator: false, click: () => swapSplit() },
+      { label: "Passer à l'autre panneau", accelerator: 'Ctrl+Shift+M', registerAccelerator: false, click: () => focusPane(split.a === activeId ? split.b : split.a, true) },
+      { label: 'Remettre 50 / 50', enabled: Math.abs(split.ratio - 0.5) > 0.01, click: () => { split.ratio = 0.5; layout(); } },
+      { label: "Quitter l'écran scindé", accelerator: 'Ctrl+Shift+E', registerAccelerator: false, click: () => unsplit(activeId) },
+    ] : [
+      ...(prev != null ? [{ label: `À côté de « ${short(tabs.get(prev).title || tabs.get(prev).url)} »`, accelerator: 'Ctrl+Shift+E', registerAccelerator: false, click: () => splitWith(prev, activeId, { focus: 'left' }) }] : []),
+      { label: 'Avec un nouvel onglet', click: () => { const t = createTab(HOME_URL, { background: true, afterActive: true, silent: true }); splitWith(t.id, activeId); focusAddress(); } },
+      ...(others.length > 1 ? [{ label: 'Avec un autre onglet', submenu: others.slice(0, 24).map((t) => ({ label: short(t.title || t.url || 'Onglet'), click: () => splitWith(t.id, activeId, { focus: 'left' }) })) }] : []),
+    ]),
+    { type: 'separator' },
+    { label: 'Bloc-notes à droite', click: () => splitInternal('notes') },
+    { label: 'Planning à droite', click: () => splitInternal('planning') },
+  ]).popup({ window: win });
+}
+
+// ─────────────────────────── Aperçu rapide « Peek » (Maj+clic sur un lien) ───────────────────────────
+// La page s'ouvre dans une carte flottante (80 % de la fenêtre) au-dessus de l'onglet, sans créer d'onglet.
+// Échap ferme ; « Ouvrir en onglet » garde la même page (même défilement, même vidéo) et en fait un vrai onglet.
+let peek = null, peekShade = null, peekShadeIdle = null;
+const PEEK_HEAD = 48;
+function peekShadeView() {
+  clearTimeout(peekShadeIdle);
+  if (peekShade) return peekShade;
+  peekShade = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-overlay.js'), contextIsolation: true, sandbox: true, spellcheck: false } });
+  peekShade.setBackgroundColor('#00000000');
+  peekShade.webContents.loadFile(path.join(__dirname, 'ui', 'peek.html'));
+  peekShade.webContents.on('before-input-event', (e, input) => { if (peekKey(input)) e.preventDefault(); });
+  return peekShade;
+}
+function peekKey(input) {
+  if (input.type !== 'keyDown' || !peek) return false;
+  const ctrl = input.control || input.meta;
+  if (input.key === 'Escape' || (ctrl && input.key.toLowerCase() === 'w')) { closePeek(); return true; }
+  if (ctrl && input.key === 'Enter') { peekToTab(); return true; }
+  return false;
+}
+function openPeek(url, src = activeTab()) {
+  if (!win || win.isDestroyed() || !isWeb(url)) return false;
+  if (peek) closePeek(false);
+  if (paletteOpen) closePalette();
+  const view = new WebContentsView({
+    webPreferences: { session: tabSession(src), preload: path.join(__dirname, 'preload-tab.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  view.setBackgroundColor(PAGE_BG);
+  view.setBorderRadius(16);
+  const wc = view.webContents;
+  const p = peek = { view, wc, W: cur, private: !!src?.private, space: src?.space, url, title: '', favicon: null, loading: true, gesture: 0, off: [] };
+  const on = (ev, fn) => { wc.on(ev, fn); p.off.push([ev, fn]); };
+  const upd = () => { if (peek === p) peekState(); };
+  on('page-title-updated', (_e, t) => { p.title = t; upd(); });
+  on('page-favicon-updated', (_e, f) => { p.favicon = f?.[0] || null; upd(); });
+  on('did-navigate', (_e, u) => { p.url = u; upd(); });
+  on('did-navigate-in-page', (_e, u, main) => { if (main) { p.url = u; upd(); } });
+  on('did-start-loading', () => { p.loading = true; upd(); });
+  on('did-stop-loading', () => { p.loading = false; upd(); });
+  on('input-event', (_e, ev) => { if (ev.type === 'mouseDown' || ev.type === 'rawKeyDown') p.gesture = Date.now(); });
+  on('before-input-event', (e, input) => { if (peekKey(input)) e.preventDefault(); });
+  // un lien qui veut une nouvelle fenêtre s'ouvre dans l'aperçu (pop-up sans clic : refusée)
+  wc.setWindowOpenHandler(({ url: u }) => { if (isWeb(u) && Date.now() - p.gesture < 1500) wc.loadURL(u).catch(() => {}); return { action: 'deny' }; });
+  applyIdentity(wc);
+  peekShadeView();
+  layoutPeek();
+  wc.loadURL(url).catch(() => {});
+  wc.focus();
+  sfx('pop');
+  if (process.env.NEXA_SMOKE) console.log('PEEK open', url);
+  return true;
+}
+function layoutPeek() {
+  if (!peek || peek.W !== cur || !win || win.isDestroyed()) return;
+  const [w, h] = win.getContentSize();
+  const cw = Math.round(w * 0.8), ch = Math.round(h * 0.8);
+  const x = Math.round((w - cw) / 2), y = Math.round((h - ch) / 2);
+  peek.rect = { x, y, width: cw, height: ch };
+  peekShade.setBounds({ x: 0, y: 0, width: w, height: h });
+  peek.view.setBounds({ x, y: y + PEEK_HEAD, width: cw, height: Math.max(0, ch - PEEK_HEAD) });
+  win.contentView.addChildView(peekShade);     // au-dessus des pages…
+  win.contentView.addChildView(peek.view);     // …et la page de l'aperçu au-dessus du voile
+  peekState();
+}
+function peekState() {
+  if (!peekShade) return;
+  const p = peek;
+  const data = p ? { peek: { rect: p.rect, head: PEEK_HEAD, title: p.title || p.url, url: p.url, favicon: p.favicon, loading: p.loading, private: p.private } } : { peek: null };
+  if (peekShade.ready) peekShade.webContents.send('overlay-state', data);   // sinon : envoyé quand la page dit « prête »
+}
+function closePeek(refocus = true) {
+  const p = peek;
+  if (!p) return;
+  peek = null;
+  try { p.W.win.contentView.removeChildView(p.view); } catch {}
+  try { p.W.win.contentView.removeChildView(peekShade); } catch {}
+  try { p.wc.close(); } catch {}
+  peekState();
+  if (refocus && p.W === cur) activeTab()?.wc?.focus();
+  idlePeekShade();
+  if (process.env.NEXA_SMOKE) console.log('PEEK close');
+}
+function idlePeekShade() {
+  clearTimeout(peekShadeIdle);
+  peekShadeIdle = setTimeout(() => { if (!peek && peekShade) { peekShade.webContents.close(); peekShade = null; } }, 3 * 60 * 1000);
+}
+// l'aperçu devient un vrai onglet : la même page, sans rechargement
+function peekToTab({ splitRight = false } = {}) {
+  const p = peek;
+  if (!p) return null;
+  peek = null;
+  for (const [ev, fn] of p.off) p.wc.removeListener(ev, fn);
+  try { p.W.win.contentView.removeChildView(peekShade); } catch {}
+  peekState();
+  idlePeekShade();
+  if (p.W !== cur) useCtx(p.W);
+  const left = activeId;
+  const url = p.wc.getURL() || p.url;
+  const tab = createTab(url, { lazy: true, afterActive: true, private: p.private, space: p.space, title: p.wc.getTitle() || url, favicon: p.favicon });
+  tab.view = p.view; tab.wc = p.wc; tab.discarded = false;
+  wcToTab.set(tab.wc.id, tab);
+  p.view.setBorderRadius(RADIUS);
+  wireTab(tab);
+  try { if (extOk(tab)) extensions?.addTab(tab.wc, win); } catch {}
+  applyColorScheme(tab, url);
+  if (splitRight && left != null && tabs.has(left)) splitWith(tab.id, left, { focus: 'right' });
+  else { sfx('open'); activateTab(tab.id); }
+  if (process.env.NEXA_SMOKE) console.log('PEEK → onglet', tab.id, url);
+  return tab;
+}
+function onPeekMessage(cmd) {
+  if (cmd === 'peek-ready') { peekShade.ready = true; return peekState(); }
+  if (cmd === 'peek-close') return closePeek();
+  if (cmd === 'peek-tab') return peekToTab();
+  if (cmd === 'peek-split') return peekToTab({ splitRight: true });
+  if (cmd === 'peek-copy' && peek) { clipboard.writeText(peek.wc.getURL() || peek.url); toast('Adresse copiée'); }
 }
 
 // ─────────────────────────── Introduction ───────────────────────────
@@ -1544,9 +1809,13 @@ function handleShortcut(input, tab) {
   const wc = () => activeTab()?.wc;
 
   const act = () => {
+    if (peek && peekKey(input)) return true;   // aperçu ouvert : Échap / Ctrl+W le ferment, Ctrl+Entrée en fait un onglet
     if (ctrl && shift && input.code === 'Space') return startAssistant();
     if (ctrl && !shift && !alt && K === 'k') { openPalette(); return true; }
     if (ctrl && shift && K === 's') { screenshotTab(); return true; }
+    if (ctrl && shift && !alt && K === 'e') { toggleSplit(); return true; }
+    if (ctrl && shift && !alt && K === 'x' && split && inSplit(activeId)) { swapSplit(); return true; }
+    if (ctrl && shift && !alt && K === 'm' && split && inSplit(activeId)) { focusPane(split.a === activeId ? split.b : split.a, true); return true; }
     if (alt && !ctrl && K === 'p') { pictureInPicture(); return true; }
     if (K === 'Escape' && assistantView) { stopAssistant(); return true; }
     if (ctrl && shift && K === 'n') return createTab(HOME_URL, { private: true });
@@ -1609,6 +1878,8 @@ function showContextMenu(tab, p) {
   if (p.linkURL) {
     t.push(
       { label: 'Ouvrir le lien dans un nouvel onglet', click: () => createTab(p.linkURL, { background: true, afterActive: true, private: tab.private }) },
+      ...(isWeb(p.linkURL) ? [{ label: 'Aperçu rapide du lien (Maj+clic)', click: () => openPeek(p.linkURL, tab) }] : []),
+      ...(isWeb(p.linkURL) && !tab.private ? [{ label: 'Ouvrir le lien en écran scindé', click: () => { const t = createTab(p.linkURL, { background: true, afterActive: true, space: tab.space }); splitWith(t.id, tab.id); } }] : []),
       { label: 'Ouvrir le lien dans un onglet privé', click: () => createTab(p.linkURL, { private: true }) },
       { label: "Copier l'adresse du lien", click: () => clipboard.writeText(p.linkURL) },
     );
@@ -1851,6 +2122,8 @@ function sendState(W) {
         return { id, title: t.title, favicon: t.favicon, loading: t.loading, private: t.private, pinned: !!t.pinned, url: t.url, asleep: t.discarded, audible: !!t.audible, muted: !!t.wc?.isAudioMuted() };
       }),
       activeId,
+      split: W.split && order.includes(W.split.a) && order.includes(W.split.b) ? { a: W.split.a, b: W.split.b, shown: inSplit(activeId, W.split) } : null,
+      peekMiddle: !!settings.data.peekMiddle,
       space: spaceOf(W),
       spaces: spacesData().list,
       active: a ? {
@@ -2011,12 +2284,28 @@ function setupIpc() {
         order.splice(from, 1); order.splice(to, 0, id); sortPinned(); pushState();
         return;
       }
+      case 'split-ratio': if (split) { split.ratio = Math.max(0.12, Math.min(0.88, Number(arg) || 0.5)); layout(); } return;
+      case 'split-swap': return swapSplit();
+      case 'split-exit': return unsplit(tabs.has(arg) ? arg : activeId);
+      case 'split-focus': return split && inSplit(arg) && arg !== activeId ? focusPane(arg, true) : undefined;
+      case 'split-open': return splitInternal(arg === 'planning' ? 'planning' : 'notes');
+      case 'split-tab': splitPreview = null; return tabs.has(arg?.id) ? splitWith(arg.id, tabs.has(arg.left) && arg.left !== arg.id ? arg.left : splitPartner(arg.id)) : layout();
+      case 'split-preview': {
+        const left = arg && tabs.has(arg.id) ? (tabs.has(arg.left) && arg.left !== arg.id ? arg.left : splitPartner(arg.id)) : null;
+        splitPreview = left != null ? { W: cur, left } : null;
+        if (left != null && !tabs.get(left).wc) mountTab(tabs.get(left));
+        return layout();
+      }
+      case 'split-menu': return showSplitMenu();
       case 'tab-menu': {
         const t = tabs.get(arg?.id);
         if (!t) return;
         Menu.buildFromTemplate([
           { label: t.wc ? 'Actualiser' : 'Réveiller', click: () => (t.wc ? t.wc.reload() : activateTab(t.id)) },
           { label: 'Dupliquer', click: () => createTab(t.url, { private: t.private, afterActive: true }) },
+          inSplit(t.id) ? { label: "Quitter l'écran scindé", click: () => unsplit(t.id) }
+            : { label: t.id === activeId ? 'Écran scindé avec un autre onglet' : "Ouvrir en écran scindé avec l'onglet actif", enabled: order.length > 1 || t.id === activeId,
+              click: () => (t.id === activeId ? splitWith(splitPartner(t.id), t.id, { focus: 'left' }) : splitWith(t.id, activeId)) },
           { label: t.pinned ? "Détacher l'onglet" : "Épingler l'onglet", click: () => togglePin(t) },
           ...(t.private || isInternal(t.url) || spacesData().list.length < 2 ? [] : [{
             label: 'Ouvrir dans un autre espace',
@@ -2228,7 +2517,7 @@ function createWindow(opts = {}) {
     });
   }
   const want = opts.space || opts.adopt?.space || (first ? spacesData().last : spaceOf(cur));
-  const W = { win: bw, order: [], activeId: null, findOpen: false, htmlFullscreen: false, space: spaceGet(want) ? want : 'perso', parked: new Map() };
+  const W = { win: bw, order: [], activeId: null, findOpen: false, htmlFullscreen: false, split: null, space: spaceGet(want) ? want : 'perso', parked: new Map() };
   if (process.env.NEXA_SMOKE) console.log('WIN created', wins.length + 1);
   wins.push(W);
   useCtx(W);
@@ -2390,6 +2679,7 @@ function detachTab(id, pos = {}) {
     src.setBounds({ x: nx, y: ny, width, height });
     return;
   }
+  if (inSplit(id)) { split = null; layout(); }
   if (target) return joinWindow(tab, target);   // lâché sur la barre d'une autre fenêtre Nexa : il la rejoint
   if (findOpen && activeId === id) closeFind();
   const i = order.indexOf(id);
@@ -2984,6 +3274,17 @@ function voiceContext() {
     space: spaceOf(cur),
     switchSpace: (id) => switchSpace(id, { quiet: true }),
     page: (action, arg) => pageAction(action, arg),
+    split: (action) => {
+      if (action === 'notes' || action === 'planning') { splitInternal(action); return { ok: true }; }
+      const shown = !!(split && inSplit(activeId));
+      if (action === 'exit' || action === 'swap') {
+        if (!shown) return { ok: false, notShown: true };
+        if (action === 'exit') unsplit(activeId); else swapSplit();
+        return { ok: true };
+      }
+      toggleSplit();
+      return { ok: true, shown: !!(split && inSplit(activeId)) };
+    },
     wiki: (q) => wikiAnswer(q),
     // résumé sans IA : description de la page + premières phrases de l'article
     summarize: async () => {
@@ -3060,6 +3361,13 @@ const PALETTE_ACTIONS = [
   { id: 'light', title: 'Mode clair pour ce site', icon: 'sun', words: ['theme', 'sombre', 'clair'] },
   { id: 'bookmark', title: 'Ajouter / retirer des favoris', icon: 'star', key: 'Ctrl+D', words: ['favori'] },
   { id: 'copy-url', title: "Copier l'adresse de la page", icon: 'copy', words: ['lien', 'url'] },
+  { id: 'split', title: 'Écran scindé', icon: 'split', key: 'Ctrl+Maj+E', sub: "Deux onglets côte à côte (ou quitter l'écran scindé)", words: ['split', 'scinder', 'cote a cote', 'deux pages', 'partager ecran', 'diviser'] },
+  { id: 'split-swap', title: 'Écran scindé : permuter gauche / droite', icon: 'swap', key: 'Ctrl+Maj+X', words: ['split', 'inverser', 'echanger'] },
+  { id: 'split-focus', title: "Écran scindé : passer à l'autre panneau", icon: 'split', key: 'Ctrl+Maj+M', words: ['split', 'panneau', 'focus'] },
+  { id: 'split-notes', title: 'Bloc-notes à droite', icon: 'notes', sub: 'Écran scindé avec le Bloc-notes', words: ['split', 'notes', 'cote'] },
+  { id: 'split-planning', title: 'Planning à droite', icon: 'cal', sub: 'Écran scindé avec le Planning Nexa', words: ['split', 'agenda', 'emploi du temps', 'calendrier'] },
+  { id: 'split-reset', title: 'Écran scindé : remettre 50 / 50', icon: 'split', words: ['split', 'moitie', 'egal'] },
+  { id: 'peek-middle', title: 'Clic molette : aperçu rapide', icon: 'peek', sub: 'Maj+clic ouvre toujours un aperçu ; ceci ajoute le clic molette', words: ['peek', 'apercu', 'molette', 'previsualiser'] },
   { id: 'reader', title: 'Mode lecture', icon: 'read', sub: 'Juste le texte de l’article, sans distractions', words: ['lecture', 'lecteur', 'nettoyer', 'reader', 'zen', 'article'] },
   { id: 'page-prices', title: 'Prix de la page', icon: 'search', sub: 'Tous les prix détectés, du moins cher au plus cher', words: ['prix', 'tarif', 'comparer', 'boutique', 'achat'] },
   { id: 'page-links', title: 'Liens de la page', icon: 'globe', words: ['liens', 'links', 'url'] },
@@ -3156,6 +3464,14 @@ function runAction(id) {
   if (typeof id === 'string' && id.startsWith('space:')) return switchSpace(id.slice(6));
   switch (id) {
     case 'spaces': return openInternal(SPACES_URL);
+    case 'split': return toggleSplit();
+    case 'split-swap': return split && inSplit(activeId) ? swapSplit() : toast("L'écran n'est pas scindé");
+    case 'split-focus': return split && inSplit(activeId) ? focusPane(split.a === activeId ? split.b : split.a, true) : toast("L'écran n'est pas scindé");
+    case 'split-notes': return splitInternal('notes');
+    case 'split-planning': return splitInternal('planning');
+    case 'split-reset': if (split) { split.ratio = 0.5; layout(); } else toast("L'écran n'est pas scindé"); return;
+    case 'peek-middle': settings.data.peekMiddle = !settings.data.peekMiddle; settings.save(); pushState();
+      return toast(settings.data.peekMiddle ? 'Clic molette sur un lien : aperçu rapide' : 'Clic molette : nouvel onglet en arrière-plan');
     case 'reader': return pageAction('reader', {}).then((r) => { if (r?.noArticle) toast("Pas d'article à afficher en mode lecture ici"); else if (r?.noPage) toast("Pas de page web ici"); });
     case 'page-prices': case 'page-links': case 'page-images':
       return pageAction('extract', { kind: id.slice(5) }).then((r) => { if (r?.noPage) toast('Pas de page web ici'); else if (r?.ok && !r.count) toast({ prices: 'Aucun prix sur cette page', links: 'Aucun lien principal sur cette page', images: 'Aucune image sur cette page' }[id.slice(5)]); });
@@ -3863,6 +4179,7 @@ function setupOverlayIpc() {
   });
   ipcMain.on('overlay', (e, cmd, arg) => {
     if (cmd === 'intro-done' && introView && e.sender === introView.webContents) return endIntro();
+    if (peekShade && e.sender === peekShade.webContents) return onPeekMessage(cmd, arg);
     if (typeof onPaletteMessage === 'function') onPaletteMessage(e, cmd, arg);
   });
 }
@@ -4048,6 +4365,46 @@ function runSmoke(dir) {
       else if (s === 'wins') { saveCtx(); console.log('WINS', wins.indexOf(cur), JSON.stringify(wins.map((W) => ({ active: tabs.get(W.activeId)?.url, tabs: W.order.map((id) => tabs.get(id)?.url), visible: W.win.isVisible(), views: W.win.contentView.children.length })))); }
       else if (s.startsWith('focus:')) useCtx(wins[Number(s.slice(6))]);
       else if (s === 'pin') togglePin(activeTab());
+      else if (s === 'split') toggleSplit();
+      else if (s === 'splitnotes') splitInternal('notes');
+      else if (s === 'splitplanning') splitInternal('planning');
+      else if (s === 'splitswap') swapSplit();
+      else if (s.startsWith('splitratio:')) { if (split) { split.ratio = Number(s.slice(11)); layout(); } }
+      else if (s.startsWith('splittab:')) { const [r, l] = s.slice(9).split(',').map(Number); splitWith(order[r], order[l]); }
+      else if (s.startsWith('splitclick:')) {   // vrai clic souris dans un panneau (L ou R)
+        const t = tabs.get(s.endsWith('L') ? split?.a : split?.b);
+        for (const type of ['mouseDown', 'mouseUp']) t?.wc?.sendInputEvent({ type, x: 120, y: 120, button: 'left', clickCount: 1 });
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      else if (s === 'splitstate') {
+        const b = (id) => { const t = tabs.get(id); return t?.view ? { ...t.view.getBounds(), vis: t.view.getVisible(), url: t.url } : null; };
+        console.log('SPLITSTATE', JSON.stringify({ split: split && { a: split.a, b: split.b, ratio: split.ratio }, active: activeId, activeUrl: activeTab()?.url, L: split && b(split.a), R: split && b(split.b), order, findOpen }));
+      }
+      else if (s.startsWith('shiftclick:') || s.startsWith('midclick:')) {   // vrai Maj+clic (ou clic molette) sur un lien de la page
+        const mid = s.startsWith('mid'), sel = s.slice(mid ? 9 : 11);
+        const wc = activeTab()?.wc;
+        const r = await wc?.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`);
+        if (r) for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: r.x, y: r.y, button: mid ? 'middle' : 'left', clickCount: 1, modifiers: mid ? [] : ['shift'] });
+        await new Promise((res) => setTimeout(res, 1500));
+      }
+      else if (s === 'peekstate') console.log('PEEKSTATE', JSON.stringify(peek ? { url: peek.wc.getURL(), title: peek.wc.getTitle(), rect: peek.rect, view: peek.view.getBounds() } : null), 'tabs=', order.length, 'wins=', wins.length);
+      else if (s === 'peektab') peekToTab();
+      else if (s === 'peekdbg') console.log('PEEKDBG', JSON.stringify(await peekShade?.webContents.executeJavaScript('[document.body.className, document.getElementById("title").textContent, document.getElementById("host").textContent]').catch((e) => e.message)));
+      else if (s === 'peeksplit') peekToTab({ splitRight: true });
+      else if (s === 'peekesc') { for (const type of ['keyDown', 'keyUp']) peek?.wc.sendInputEvent({ type, keyCode: 'Escape' }); await new Promise((r) => setTimeout(r, 300)); }
+      else if (s.startsWith('peek:')) openPeek(s.slice(5));
+      else if (s.startsWith('shotall:')) {   // toutes les vues visibles de la fenêtre + leur position (assemblées hors de Nexa)
+        const dir = path.join(process.env.NEXA_SMOKE, 'all-' + s.slice(8)); fs.mkdirSync(dir, { recursive: true });
+        const list = [];
+        let k = 0;
+        for (const v of win.contentView.children) {
+          if (!v.getVisible?.() || !v.webContents) continue;
+          try { fs.writeFileSync(path.join(dir, `${k}.png`), (await v.webContents.capturePage()).toPNG()); list.push({ f: `${k}.png`, b: v.getBounds() }); k++; } catch (e) { console.log('SHOTALL fail', e.message); }
+        }
+        fs.writeFileSync(path.join(dir, 'ui.png'), (await win.webContents.capturePage()).toPNG());
+        fs.writeFileSync(path.join(dir, 'views.json'), JSON.stringify(list));
+        console.log('SHOTALL', dir, list.length);
+      }
       else if (s === 'daynote') console.log('DAYNOTE', JSON.stringify((notes.data.days[dayKey(new Date())]?.html || '').slice(-600)));
       else if (s.startsWith('join:')) joinWindow(activeTab(), wins[Number(s.slice(5))]);
       else if (s === 'restoreall') { for (const W of wins) { W.win.restore(); W.win.showInactive(); } await new Promise((r) => setTimeout(r, 800)); }

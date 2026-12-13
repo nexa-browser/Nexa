@@ -221,6 +221,28 @@ async function handle(text, ctx) {
     return { reply: `Nous sommes ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.` };
   }
 
+  // ───── Écran scindé ─────
+  if (ctx.split) {
+    const SPLIT = "(l ?'? ?ecran scinde|l ?'? ?ecran partage|l ?'? ?ecran divise|le mode cote a cote|le split|le split view|l ?'? ?ecran en deux)";
+    if (new RegExp(`^(quitte|ferme|arrete|sors de|desactive|enleve|coupe|retire) ${SPLIT}$`).test(t) || /^(un seul ecran|une seule page|plein ecran pour cet onglet)$/.test(t)) {
+      const r = ctx.split('exit');
+      return { reply: r.ok ? 'Un seul onglet à l’écran.' : "L'écran n'est pas scindé." };
+    }
+    if (/^(permute|inverse|echange|intervertis)( les| la)? (ecrans|panneaux|cotes|onglets|pages|gauche et droite|droite et gauche)$/.test(t)) {
+      const r = ctx.split('swap');
+      return { reply: r.ok ? 'Côtés permutés.' : "L'écran n'est pas scindé." };
+    }
+    const where = '(a droite|a cote|sur le cote|en ecran scinde|a cote de la page|en split)';
+    if (new RegExp(`^(mets|ouvre|affiche|montre)( moi)? (le |les |mon |mes )?(bloc notes|notes) ${where}$`).test(t)) { ctx.split('notes'); return { reply: 'Bloc-notes à droite.' }; }
+    if (new RegExp(`^(mets|ouvre|affiche|montre)( moi)? (le |mon )?(planning|agenda|calendrier|emploi du temps) ${where}$`).test(t)) { ctx.split('planning'); return { reply: 'Planning à droite.' }; }
+    if (/^((active|mets|passe en|lance|ouvre) (l ?'? ?|le |en )?)?(ecran scinde|ecran partage|split view|split|mode cote a cote)$/.test(t)
+      || /^(scinde|divise|partage|coupe) (l ?'? ?ecran|la fenetre)( en deux)?$/.test(t)
+      || /^(mets|affiche) (les )?deux (onglets|pages) cote a cote$/.test(t)) {
+      const r = ctx.split('toggle');
+      return { reply: r.shown ? 'Écran scindé.' : 'Un seul onglet à l’écran.' };
+    }
+  }
+
   // ───── Actions dans la page (mode lecture, Ctrl+F, prix/liens/images, vidéo, notes) ─────
   const pa = await pageCommand(t, raw, ctx);
   if (pa) return pa;
@@ -651,7 +673,8 @@ function grammar(shortcuts) {
   const phrases = new Set();
   for (const s of sites) { phrases.add(`ouvre ${s}`); phrases.add(`va sur ${s}`); }
   [
-    'passe en mode cours', 'ouvre mon espace travail', 'espace perso', 'nettoie la page', 'mode lecture', 'cherche sur la page',
+    'passe en mode cours', 'ouvre mon espace travail', 'espace perso', 'écran scindé', 'mets les notes à droite', 'ouvre le planning à droite',
+    'permute les écrans', 'quitte l’écran scindé', 'nettoie la page', 'mode lecture', 'cherche sur la page',
     'montre-moi les prix', 'montre-moi les liens', 'montre-moi les images', 'mets la vidéo en mini-lecteur', 'avance de 30 secondes',
     'recule de 10 secondes', 'vitesse 1,5', 'sauvegarde cette page dans mes notes', 'nouvel onglet', "ferme l'onglet", 'onglet privé', 'onglet suivant', 'onglet précédent', 'retour', 'page suivante', 'actualise',
     'descends', 'monte', 'tout en haut', 'tout en bas', 'zoom avant', 'zoom arrière', 'plein écran',

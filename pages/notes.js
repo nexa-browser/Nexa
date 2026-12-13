@@ -564,6 +564,7 @@ $('tab-planning').onclick = () => setView('planning');
 
 // Appelé par Nexa (bouton Planning, assistant vocal)
 window.nexaShowPlanning = () => { selDay = dayKey(new Date()); setView('planning'); };
+window.nexaShowNotes = () => { if (view !== 'notes') setView('notes'); };
 window.nexaNotesChanged = async () => {
   data = await nexa.call('notes-load');
   if (current?.kind === 'day' && document.activeElement !== editor) openDoc('day', current.id);

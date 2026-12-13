@@ -37,6 +37,10 @@
     <symbol id="i-vol-off" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="3.6"/><path d="M10.6 12.4L19 4M15.5 7.5l2.5 2.5M13.5 9.5l1.8 1.8"/></symbol>
     <symbol id="i-lens" viewBox="0 0 24 24"><path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15"/><circle cx="12" cy="12" r="3.2"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 8h11M15 5l3 3-3 3M17 16H6M9 13l-3 3 3 3"/></symbol>
+    <symbol id="i-solo" viewBox="0 0 24 24"><path d="M14 5h5v5M10 19H5v-5M19 5l-5.5 5.5M5 19l5.5-5.5"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7L18 18M6 18l1.3-1.3M16.7 7.3L18 6"/></symbol>
     <symbol id="i-logo" viewBox="0 0 24 24"><path d="M7 17.5V8.2l9.2 9V9.4" stroke-width="2.1"/><circle cx="7" cy="17.5" r="1.5" fill="currentColor" stroke="none"/><ellipse cx="16.4" cy="7" rx="4.6" ry="1.7" transform="rotate(-28 16.4 7)" stroke-width="1" opacity=".55"/><circle cx="16.4" cy="7" r="2.5" fill="currentColor" stroke="none"/></symbol>
   </svg>
@@ -57,6 +61,7 @@
       <button id="reload" class="btn" title="Actualiser (F5)"><svg class="ico"><use href="#i-reload"/></svg></button>
       <button id="home" class="btn" title="Accueil (Alt+Origine)"><svg class="ico"><use href="#i-home"/></svg></button>
       <button id="notes" class="btn" title="Notes et planning"><svg class="ico"><use href="#i-notes"/></svg></button>
+      <button id="split" class="btn" title="Écran scindé (Ctrl+Maj+E)"><svg class="ico"><use href="#i-split"/></svg></button>
     </div>
 
     <div id="omnibox">
@@ -96,6 +101,14 @@
     <button id="find-prev" class="btn small" title="Précédent (Maj+Entrée)"><svg class="ico"><use href="#i-up"/></svg></button>
     <button id="find-next" class="btn small" title="Suivant (Entrée)"><svg class="ico"><use href="#i-down"/></svg></button>
     <button id="find-close" class="btn small" title="Fermer (Échap)"><svg class="ico"><use href="#i-close"/></svg></button>
+  </div>
+
+  <!-- Écran scindé : en-têtes des panneaux, poignée centrale, zone de dépôt (positionnés par main.js) -->
+  <div id="split-ui" hidden>
+    <div class="pane-head" id="ph-l"></div>
+    <div class="pane-head" id="ph-r"></div>
+    <div id="split-handle" title="Glisser pour redimensionner · double-clic : 50 / 50"><span class="grip"></span></div>
+    <div id="split-drop"><div class="drop-in"><svg class="ico"><use href="#i-split"/></svg><span>Lâche ici pour afficher les deux onglets côte à côte</span></div></div>
   </div>
 
   <script src="../pages/sfx.js"></script>
