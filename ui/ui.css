@@ -343,3 +343,12 @@ body.tab-splitting #tear-hint { opacity: 0 !important; }
 .tab.in-split .title::before { content: ""; display: inline-block; width: 7px; height: 9px; margin-right: 6px; vertical-align: -1px;
   border: 1.4px solid currentColor; border-radius: 2px; opacity: .55;
   background: linear-gradient(90deg, transparent 2.4px, currentColor 2.4px, currentColor 3.6px, transparent 3.6px); }
+
+/* ───────── Protection du site (cadenas) : clic = menu ; repère quand le site a sa propre règle VPN ───────── */
+.secure { cursor: pointer; border-radius: 8px; position: relative; transition: background .12s, color .12s; }
+.secure:hover { background: var(--bg-3); color: var(--text); }
+.secure.routed::after { content: ""; position: absolute; right: -1px; bottom: 1px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-2); box-shadow: 0 0 0 2px var(--bg-2); }
+.secure.route-tor::after { background: #9f8fd6; }
+.secure.route-warp::after { background: #e0a35a; }
+.secure.route-direct::after { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-2), 0 0 0 2px var(--bg-2); }

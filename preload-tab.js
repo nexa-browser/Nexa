@@ -119,3 +119,160 @@ if (/^https?:$/.test(location.protocol)) {
     });
   } catch {}
 }
+
+// Anti-empreinte : léger bruit, toujours le même pour un site pendant une session de Nexa (graine donnée par
+// Nexa, différente à chaque démarrage et pour chaque site). Seules les LECTURES sont touchées (toDataURL,
+// getImageData, readPixels, getChannelData…) : l'affichage, le son et les jeux ne changent pas.
+//  • Canvas 2D / OffscreenCanvas : quelques pixels (non transparents) changent de ±1 sur un canal ;
+//  • WebGL : idem sur les pixels relus ;
+//  • Web Audio : bruit de l'ordre de 1e-7 (inaudible) sur les échantillons et spectres relus.
+// Les lectures minuscules (< 64 pixels : pipettes, détection de clic) ne sont pas modifiées.
+if (/^https?:$/.test(location.protocol)) {
+  let seed = 0;
+  try { seed = ipcRenderer.sendSync('nexa-fp', location.hostname) || 0; } catch {}
+  if (seed) {
+    try {
+      contextBridge.executeInMainWorld({
+        args: [seed],
+        func: (seed) => {
+          const realToString = Function.prototype.toString;
+          const native = new WeakMap();
+          const toString = new Proxy(realToString, {
+            apply(target, self, args) { return native.has(self) ? native.get(self) : Reflect.apply(target, self, args); },
+          });
+          native.set(toString, 'function toString() { [native code] }');
+          Object.defineProperty(Function.prototype, 'toString', { value: toString, writable: true, configurable: true, enumerable: false });
+          // générateur pseudo-aléatoire déterministe (mulberry32)
+          const prng = (s) => () => {
+            s = (s + 0x6D2B79F5) | 0;
+            let t = Math.imul(s ^ (s >>> 15), 1 | s);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+          const mix = (a, b) => (Math.imul(a ^ b, 0x9E3779B1) ^ (b >>> 7)) >>> 0;
+          const noisePixels = (data, w, h) => {
+            const n = w * h;
+            if (!data || n < 64) return;
+            const r = prng(mix(seed, w * 65537 + h));
+            const count = Math.min(48, Math.max(6, n >> 12));
+            // seulement des pixels visibles (non transparents) : sinon le bruit pourrait ne rien changer
+            for (let k = 0, tries = 0; k < count && tries < 4000; tries++) {
+              const i = Math.floor(r() * n) * 4;
+              if (data[i + 3] === 0) continue;
+              const c = Math.floor(r() * 3);
+              data[i + c] = data[i + c] > 0 ? data[i + c] - 1 : 1;
+              k++;
+            }
+          };
+          const noiseFloat = (arr, salt, amp) => {
+            if (!arr || arr.length < 64) return;
+            const r = prng(mix(seed, salt));
+            const step = Math.max(1, Math.floor(arr.length / 400));
+            for (let i = Math.floor(r() * step); i < arr.length; i += step) arr[i] += (r() - 0.5) * amp;
+          };
+          const realms = new WeakSet();
+          function patchRealm(w) {
+            if (!w || realms.has(w)) return;
+            realms.add(w);
+            const wrap = (proto, name, make) => {
+              const d = proto && Object.getOwnPropertyDescriptor(proto, name);
+              if (!d || typeof d.value !== 'function') return;
+              const orig = d.value;
+              const p = new w.Proxy(orig, { apply: make(orig) });
+              native.set(p, `function ${name}() { [native code] }`);
+              Object.defineProperty(proto, name, { ...d, value: p });
+            };
+            const C2D = w.CanvasRenderingContext2D?.prototype;
+            const O2D = w.OffscreenCanvasRenderingContext2D?.prototype;
+            const getImageData = C2D && C2D.getImageData;
+            const getImageDataO = O2D && O2D.getImageData;
+            const getContext = w.HTMLCanvasElement?.prototype.getContext;
+            const createEl = w.Document?.prototype.createElement;
+            // copie bruitée d'un canevas (2D ou WebGL) ; null si impossible (canevas « teinté »…)
+            const noisyCopy = (src, make) => {
+              const W = src.width, H = src.height;
+              if (!W || !H || W * H < 64 || W * H > 16e6) return null;
+              try {
+                const cp = make(W, H);
+                const cx = cp.getContext('2d');
+                cx.drawImage(src, 0, 0);
+                const img = (cx instanceof w.CanvasRenderingContext2D ? getImageData : getImageDataO).call(cx, 0, 0, W, H);
+                noisePixels(img.data, W, H);
+                cx.putImageData(img, 0, 0);
+                return cp;
+              } catch { return null; }
+            };
+            const makeCanvas = (W, H) => { const c = createEl.call(w.document, 'canvas'); c.width = W; c.height = H; return c; };
+            if (w.HTMLCanvasElement && getContext && createEl) {
+              wrap(w.HTMLCanvasElement.prototype, 'toDataURL', (orig) => (t, self, args) => {
+                const cp = noisyCopy(self, makeCanvas);
+                return Reflect.apply(orig, cp || self, args);
+              });
+              wrap(w.HTMLCanvasElement.prototype, 'toBlob', (orig) => (t, self, args) => {
+                const cp = noisyCopy(self, makeCanvas);
+                return Reflect.apply(orig, cp || self, args);
+              });
+            }
+            if (w.OffscreenCanvas && O2D) {
+              wrap(w.OffscreenCanvas.prototype, 'convertToBlob', (orig) => (t, self, args) => {
+                const cp = noisyCopy(self, (W, H) => new w.OffscreenCanvas(W, H));
+                return Reflect.apply(orig, cp || self, args);
+              });
+            }
+            for (const P of [C2D, O2D]) {
+              wrap(P, 'getImageData', (orig) => (t, self, args) => {
+                const img = Reflect.apply(orig, self, args);
+                try { noisePixels(img.data, img.width, img.height); } catch {}
+                return img;
+              });
+            }
+            for (const G of [w.WebGLRenderingContext, w.WebGL2RenderingContext]) {
+              wrap(G?.prototype, 'readPixels', (orig) => (t, self, args) => {
+                const res = Reflect.apply(orig, self, args);
+                const px = args[6];
+                if (px && px.BYTES_PER_ELEMENT === 1 && args[2] * args[3] >= 64 && args[4] === self.RGBA) noisePixels(px, args[2], args[3]);
+                return res;
+              });
+            }
+            // audio : bruit appliqué une seule fois par tampon et par canal
+            const done = new WeakMap();
+            wrap(w.AudioBuffer?.prototype, 'getChannelData', (orig) => (t, self, args) => {
+              const data = Reflect.apply(orig, self, args);
+              let set = done.get(self);
+              if (!set) { set = new Set(); done.set(self, set); }
+              const ch = args[0] | 0;
+              if (!set.has(ch)) { set.add(ch); noiseFloat(data, self.length * 31 + ch, 2e-7); }
+              return data;
+            });
+            wrap(w.AudioBuffer?.prototype, 'copyFromChannel', (orig) => (t, self, args) => {
+              const res = Reflect.apply(orig, self, args);
+              noiseFloat(args[0], self.length * 31 + (args[1] | 0), 2e-7);
+              return res;
+            });
+            wrap(w.AnalyserNode?.prototype, 'getFloatFrequencyData', (orig) => (t, self, args) => {
+              const res = Reflect.apply(orig, self, args);
+              noiseFloat(args[0], self.fftSize, 1e-4);
+              return res;
+            });
+          }
+          patchRealm(window);
+          // iframes de même origine créées par la page : même protection (sinon on y trouverait des fonctions « propres »)
+          for (const [proto, prop] of [[HTMLIFrameElement.prototype, 'contentWindow'], [HTMLIFrameElement.prototype, 'contentDocument']]) {
+            const desc = Object.getOwnPropertyDescriptor(proto, prop);
+            if (!desc?.get) continue;
+            const prevGet = desc.get;
+            const get = new Proxy(prevGet, {
+              apply(target, self, args) {
+                const v = Reflect.apply(target, self, args);
+                try { const w = prop === 'contentWindow' ? v : v?.defaultView; if (w && w.HTMLCanvasElement) patchRealm(w); } catch {}
+                return v;
+              },
+            });
+            native.set(get, `function get ${prop}() { [native code] }`);
+            Object.defineProperty(proto, prop, { ...desc, get });
+          }
+        },
+      });
+    } catch {}
+  }
+}

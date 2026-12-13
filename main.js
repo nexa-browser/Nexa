@@ -2,8 +2,10 @@
 // Nexa — navigateur personnel (processus principal Electron)
 const {
   app, BrowserWindow, WebContentsView, session, ipcMain, protocol, Menu,
-  dialog, shell, clipboard, ClipboardItem, net, safeStorage, Notification, nativeImage, nativeTheme, screen, systemPreferences,
+  dialog, shell, clipboard, ClipboardItem, net, safeStorage, Notification, nativeImage, nativeTheme, screen, systemPreferences, webFrameMain,
 } = require('electron');
+const crypto = require('crypto');
+const cookieRej = require('./cookie-reject');
 const plat = require('./platform');
 const defBrowser = require('./default-browser');
 const path = require('path');
@@ -59,6 +61,8 @@ const POPUNDER_HOSTS = /(^|\.)(popads\.net|popcash\.net|propellerads\.com|propel
 
 // ─────────────────────────── Réglages Chromium (mémoire / vitesse) ───────────────────────────
 app.commandLine.appendSwitch('process-per-site');                 // un seul processus par site
+// tests du VPN par site : faux domaines *.nexa-test servis par le site de test local
+if (process.env.NEXA_SMOKE && process.env.NEXA_VPN_FAKE) app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.nexa-test 127.0.0.1:47125');
 app.commandLine.appendSwitch('enable-features', 'ParallelDownloading');
 app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,MediaRouter,DialMediaRouteProvider' + (process.env.NEXA_SMOKE_RENDER ? ',CalculateNativeWinOcclusion' : '')); // pas de processus « de réserve », pas de Chromecast
 if (process.env.NEXA_SMOKE_RENDER) { app.commandLine.appendSwitch('disable-renderer-backgrounding'); app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'); }   // tests : la fenêtre cachée continue de dessiner
@@ -557,11 +561,13 @@ function wireTab(tab) {
   wc.setMaxListeners(100);
   // VPN actif : WebRTC ne doit pas révéler la vraie adresse IP
   try { wc.setWebRTCIPHandlingPolicy(vpn && vpn.state().mode !== 'off' ? 'disable_non_proxied_udp' : 'default_public_interface_only'); } catch {}
+  tab.cookies = tab.cookies || 0;
   wc.debugger.on('detach', () => { tab.forcedScheme = null; tab.autoDark = false; });
   wc.on('did-start-navigation', (d) => {
     if (d.isMainFrame && !d.isSameDocument && !wc.debugger.isAttached()) { applyIdentity(wc); applyColorScheme(tab, d.url); }
   });
-  wc.on('dom-ready', () => { if (siteScheme(tab.url)) setTimeout(() => checkInvert(tab), 700); });
+  wc.on('dom-ready', () => { if (siteScheme(tab.url)) setTimeout(() => checkInvert(tab), 700); runCookieReject(tab); });
+  wc.on('did-frame-finish-load', (_e, isMain, pid, rid) => { if (!isMain) cookieFrame(tab, pid, rid); });
   wc.on('did-finish-load', () => { if (siteScheme(tab.url)) setTimeout(() => checkInvert(tab), 900); });
 
   wc.on('page-title-updated', (_e, title) => { tab.title = title; updateHistoryMeta(tab); pushState(); });
@@ -571,7 +577,11 @@ function wireTab(tab) {
   wc.on('audio-state-changed', (e) => { tab.audible = !!e.audible; if (tab.audible) tab.lastActive = Date.now(); pushState(); });
   wc.on('did-stop-loading', () => { tab.loading = false; pushState(); });
   wc.on('did-start-navigation', (d) => {
-    if (d.isMainFrame && !d.isSameDocument) { tab.blocked = 0; tab.trackers = 0; tab.popups = 0; tab.invertKey = null; tab.navUrl = d.url; applyColorScheme(tab, d.url); }
+    if (d.isMainFrame && !d.isSameDocument) {
+      tab.blocked = 0; tab.trackers = 0; tab.popups = 0; tab.invertKey = null; tab.navUrl = d.url; applyColorScheme(tab, d.url);
+      tab.cookieDoc = false;
+      siteRoute(tab, d.url);   // VPN par site : démarre le tunnel voulu, protège WebRTC
+    }
   });
 
   wc.on('did-navigate', (_e, url) => {
@@ -1536,8 +1546,8 @@ function spaceSession(id) {
   ses = session.fromPartition(spacePartition(id));
   setupSession(ses);
   if (settings.data.adblock && blocker) enableBlocking(ses);
-  const port = vpn?.port?.();
-  if (port) ses.setProxy({ proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<local>' }).catch(() => {});
+  const pc = vpn?.proxyConfig?.();
+  if (pc) ses.setProxy(pc).catch(() => {});
   spaceSessions.set(id, ses);
   return ses;
 }
@@ -2143,6 +2153,8 @@ function sendState(W) {
         light: wantsLight(a.url),
         scheme: siteScheme(a.url),
         canLight: !!a.wc && isWeb(a.url),
+        route: isWeb(a.url) && !a.private ? siteRule(a.url) : null,
+        cookies: a.cookieDoc ? 1 : 0,
       } : null,
       adblock: !!settings.data.adblock && !!blocker,
       vpn: vpn ? vpn.state() : { mode: 'off', status: 'off' },
@@ -2231,6 +2243,11 @@ async function onThisDay() {
 
 // ─────────────────────────── IPC ───────────────────────────
 function setupIpc() {
+  ipcMain.on('nexa-fp', (e, host) => {
+    let seed = 0;
+    try { if (typeof host === 'string' && /^https?:/.test(e.senderFrame?.url || e.sender.getURL())) seed = fpSeed(host); } catch {}
+    e.returnValue = seed;
+  });
   ipcMain.on('ui', (e, cmd, arg) => {
     if (!senderIsUI(e)) return;
     const tab = activeTab();
@@ -2240,6 +2257,7 @@ function setupIpc() {
       case 'close-tab': return closeTab(arg);
       case 'mute-tab': return toggleMute(tabs.get(arg));
       case 'vpn-menu': return showVpnMenu(arg);
+      case 'site-menu': return showSiteMenu(arg);
       case 'ext-menu': return showExtensionsMenu(arg);
       case 'wake-audio': if (arg instanceof ArrayBuffer) onWakeAudio(arg); return;
       case 'wake-ready': return pushWake();
@@ -2341,6 +2359,8 @@ function setupIpc() {
         blockedTotal: settings.data.blockedTotal || 0,
         trackersTotal: settings.data.trackersTotal || 0,
         popupsTotal: settings.data.popupsTotal || 0,
+        cookiesTotal: settings.data.cookiesTotal || 0,
+        cookieReject: settings.data.cookieReject !== false,
         adblock: !!settings.data.adblock,
         hideFacts: !!settings.data.hideFacts,
         hideOtd: !!settings.data.hideOtd,
@@ -3353,6 +3373,12 @@ const PALETTE_ACTIONS = [
   { id: 'vpn-warp', title: 'VPN : Cloudflare WARP', icon: 'shield', words: ['vpn', 'warp', 'ip', 'cacher'] },
   { id: 'vpn-tor', title: 'VPN : Tor', icon: 'shield', words: ['vpn', 'tor', 'anonyme'] },
   { id: 'vpn-off', title: 'VPN : désactiver', icon: 'shield', words: ['vpn', 'couper'] },
+  { id: 'site-vpn-warp', title: 'Ce site : toujours via Cloudflare WARP', icon: 'shield', words: ['vpn', 'warp', 'site', 'regle', 'split tunneling'] },
+  { id: 'site-vpn-tor', title: 'Ce site : toujours via Tor', icon: 'shield', words: ['vpn', 'tor', 'site', 'regle', 'anonyme'] },
+  { id: 'site-vpn-direct', title: 'Ce site : exclure du VPN', icon: 'shield', sub: 'Connexion directe pour ce site (banque, site local…)', words: ['vpn', 'exclure', 'banque', 'direct', 'split tunneling'] },
+  { id: 'site-vpn-auto', title: 'Ce site : suivre le VPN général', icon: 'shield', words: ['vpn', 'regle', 'site', 'normal'] },
+  { id: 'cookie-reject', title: 'Refus automatique des cookies (activer / couper)', icon: 'shield', words: ['cookies', 'bannieres', 'rgpd', 'consentement', 'refuser'] },
+  { id: 'anti-fp', title: 'Protection anti-empreinte (activer / couper)', icon: 'shield', words: ['empreinte', 'fingerprint', 'canvas', 'pistage'] },
   { id: 'notes', title: 'Bloc-notes', icon: 'notes', words: ['notes', 'dessin', 'ecrire'] },
   { id: 'planning', title: 'Planning et emploi du temps', icon: 'cal', words: ['calendrier', 'agenda', 'cours', 'ecole'] },
   { id: 'assistant', title: 'Assistant vocal Nexa', icon: 'mic', key: 'Ctrl+Maj+Espace', words: ['voix', 'parler', 'micro'] },
@@ -3465,6 +3491,15 @@ function runAction(id) {
   switch (id) {
     case 'spaces': return openInternal(SPACES_URL);
     case 'split': return toggleSplit();
+    case 'site-vpn-warp': case 'site-vpn-tor': case 'site-vpn-direct': case 'site-vpn-auto': {
+      const a = activeTab();
+      if (!a || !isWeb(a.url) || a.private) return toast("Ouvre d'abord un site web");
+      return setSiteRule(a.url, id.slice(9));
+    }
+    case 'cookie-reject': settings.data.cookieReject = settings.data.cookieReject === false; settings.save();
+      return toast(settings.data.cookieReject ? 'Bannières de cookies refusées automatiquement' : 'Refus automatique des cookies coupé');
+    case 'anti-fp': settings.data.antiFp = settings.data.antiFp === false; settings.save();
+      return toast(settings.data.antiFp ? 'Protection anti-empreinte activée (pages suivantes)' : 'Protection anti-empreinte coupée (pages suivantes)');
     case 'split-swap': return split && inSplit(activeId) ? swapSplit() : toast("L'écran n'est pas scindé");
     case 'split-focus': return split && inSplit(activeId) ? focusPane(split.a === activeId ? split.b : split.a, true) : toast("L'écran n'est pas scindé");
     case 'split-notes': return splitInternal('notes');
@@ -3616,6 +3651,118 @@ async function savePageToNotes(tab) {
   if (process.env.NEXA_SMOKE) console.log('PAGENOTE', JSON.stringify({ title, url, points }));
   sfx('done');
   return { ok: true, title, url, points: points.length };
+}
+
+// ───── Protection et vie privée : cookies, anti-empreinte, VPN par site ─────
+// Domaine « enregistrable » (example.co.uk, banque.fr…) : les règles valent pour tout le site, sous-domaines compris.
+const SLD = /^(co|com|net|org|gov|gouv|ac|edu|ne|or|go|asso|nom|ltd|plc|sch|mil)\.[a-z]{2}$/;
+function siteDomain(host) {
+  host = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host || /^[\d.]+$/.test(host) || host.includes(':') || !host.includes('.')) return host;
+  const p = host.split('.');
+  const two = p.slice(-2).join('.');
+  return p.length > 2 && SLD.test(two) ? p.slice(-3).join('.') : two;
+}
+const siteOf = (url) => siteDomain(hostOf(url));
+
+// 1. Bannières de cookies : refus automatique (cookie-reject.js, monde isolé 1004)
+const cookieOn = (url) => settings.data.cookieReject !== false && isWeb(url) && !(settings.data.cookieAllow || []).includes(siteOf(url));
+async function runCookieReject(tab) {
+  const wc = tab.wc;
+  const url = wc && !wc.isDestroyed() ? wc.getURL() : '';
+  if (!cookieOn(url)) return;
+  try {
+    const r = await wc.executeJavaScriptInIsolatedWorld(cookieRej.WORLD, [{ code: cookieRej.pageScript() }]);
+    if (r?.handled) countCookie(tab, r.results);
+  } catch {}
+}
+function cookieFrame(tab, pid, rid) {
+  let f = null;
+  try { f = webFrameMain.fromId(pid, rid); } catch {}
+  if (!f || !cookieRej.FRAME_HOSTS.test(hostOf(f.url)) || !cookieOn(tab.wc?.getURL?.() || '')) return;
+  f.executeJavaScript(cookieRej.frameScript()).then((r) => { if (r?.handled) countCookie(tab, r.results); }).catch(() => {});
+}
+// une bannière comptée par page (bandeau + sa fenêtre de réglages ou son iframe = une seule bannière)
+function countCookie(tab, results) {
+  if (process.env.NEXA_SMOKE) console.log('COOKIE', tab.wc?.getURL?.(), JSON.stringify(results));
+  if (tab.cookieDoc) return;
+  tab.cookieDoc = true;
+  tab.cookies = (tab.cookies || 0) + 1;
+  settings.data.cookiesTotal = (settings.data.cookiesTotal || 0) + 1;
+  settings.save();
+  if (isShown(tab)) pushState();
+}
+
+// 2. Anti-empreinte : la graine du bruit (Canvas, WebGL, Audio) est demandée par preload-tab.js au début de chaque page.
+// Même site + même session de Nexa = même bruit (les sites ne voient pas de valeurs qui changent à chaque lecture) ;
+// autre site ou redémarrage = autre empreinte.
+const FP_SECRET = crypto.randomBytes(16);
+function fpSeed(host) {
+  if (settings.data.antiFp === false) return 0;
+  const site = siteDomain(host);
+  if ((settings.data.fpAllow || []).includes(site)) return 0;
+  return crypto.createHmac('sha256', FP_SECRET).update(site).digest().readUInt32LE(0) || 1;
+}
+
+// 3. VPN par site (split tunneling) : règles domaine → warp | tor | direct, appliquées par vpn.js (script PAC)
+const siteRule = (url) => (settings.data.vpnRules || {})[siteOf(url)] || null;
+function setSiteRule(url, route) {
+  const site = siteOf(url);
+  if (!site) return;
+  const rules = { ...(settings.data.vpnRules || {}) };
+  if (route === 'auto') delete rules[site]; else rules[site] = route;
+  settings.data.vpnRules = rules;
+  settings.save();
+  vpn?.setRules(rules);
+  const a = activeTab();
+  if (a && siteOf(a.url) === site) siteRoute(a, a.url);
+  toast(route === 'auto' ? `${site} suit le VPN général` : route === 'direct' ? `${site} : toujours en direct, hors VPN` : `${site} : toujours via ${VPN_NAMES[route]}`);
+  sfx('check');
+  pushState();
+  // les pages déjà ouvertes de ce site repartent par le bon chemin
+  for (const t of tabs.values()) if (t.wc && !t.private && isWeb(t.url) && siteOf(t.url) === site) t.wc.reload();
+}
+function siteRoute(tab, url) {
+  if (!vpn || !isWeb(url) || tab.private) return;
+  const r = vpn.routeFor(hostOf(url));
+  if (r !== 'direct') vpn.want(r);   // tunnel lancé à la demande ; en attendant, la page est bloquée (jamais de fuite en direct)
+  try { tab.wc?.setWebRTCIPHandlingPolicy(r !== 'direct' ? 'disable_non_proxied_udp' : 'default_public_interface_only'); } catch {}
+}
+function showSiteMenu(pos) {
+  const a = activeTab();
+  if (!a) return;
+  const url = a.url || '';
+  const web = isWeb(url);
+  const site = web ? siteOf(url) : '';
+  const t = [];
+  if (!web) t.push({ label: isInternal(url) ? 'Page Nexa' : 'Page locale', enabled: false });
+  else {
+    t.push({ label: `${site}  ·  ${url.startsWith('https:') ? 'connexion sécurisée' : 'connexion NON sécurisée'}`, enabled: false });
+    if (a.cookies || a.cookieDoc) t.push({ label: 'Bannière de cookies refusée sur cette page', enabled: false });
+    t.push({ type: 'separator' });
+    const ca = settings.data.cookieAllow || [];
+    t.push({ label: 'Refuser les bannières de cookies sur ce site', type: 'checkbox', enabled: settings.data.cookieReject !== false, checked: !ca.includes(site) && settings.data.cookieReject !== false,
+      click: (m) => { settings.data.cookieAllow = m.checked ? ca.filter((x) => x !== site) : [...ca, site]; settings.save(); a.wc?.reload(); } });
+    const fa = settings.data.fpAllow || [];
+    t.push({ label: "Protection anti-empreinte sur ce site", type: 'checkbox', enabled: settings.data.antiFp !== false, checked: !fa.includes(site) && settings.data.antiFp !== false,
+      click: (m) => { settings.data.fpAllow = m.checked ? fa.filter((x) => x !== site) : [...fa, site]; settings.save(); a.wc?.reload(); } });
+    if (!a.private && vpn) {
+      const rule = siteRule(url) || 'auto';
+      const g = vpn.state();
+      const av = vpn.available();
+      const gName = g.mode === 'off' ? 'aucun VPN' : VPN_NAMES[g.mode];
+      const ts = vpn.tunnels();
+      const tState = (k) => (ts[k]?.status === 'connecting' ? ' (connexion…)' : ts[k]?.status === 'error' ? ' (erreur)' : '');
+      t.push({ type: 'separator' }, { label: `VPN pour ${site}`, enabled: false },
+        { label: `Suivre le réglage général  (${gName})`, type: 'radio', checked: rule === 'auto', click: () => setSiteRule(url, 'auto') },
+        { label: 'Toujours via Cloudflare WARP' + (rule === 'warp' ? tState('warp') : ''), type: 'radio', checked: rule === 'warp', enabled: av.warp, click: () => setSiteRule(url, 'warp') },
+        { label: 'Toujours via Tor' + (rule === 'tor' ? tState('tor') : ''), type: 'radio', checked: rule === 'tor', enabled: av.tor, click: () => setSiteRule(url, 'tor') },
+        { label: 'Exclure du VPN  (connexion directe)', type: 'radio', checked: rule === 'direct', click: () => setSiteRule(url, 'direct') });
+      const n = Object.keys(settings.data.vpnRules || {}).length;
+      if (n) t.push({ label: `Toutes les règles (${n})`, submenu: Object.entries(settings.data.vpnRules).sort().map(([d, r]) => ({ label: `${d}  →  ${r === 'direct' ? 'direct' : VPN_NAMES[r]}`, submenu: [{ label: 'Supprimer cette règle', click: () => setSiteRule('https://' + d + '/', 'auto') }] })) });
+    }
+  }
+  Menu.buildFromTemplate(t).popup({ window: win, x: Math.round(pos?.x ?? 0), y: Math.round(pos?.y ?? 0) });
 }
 
 // ───── VPN (Cloudflare WARP, Proton VPN, Tor) ─────
@@ -4277,8 +4424,20 @@ if (!app.requestSingleInstanceLock()) {
     vpn = vpnMod.create({
       dataDir: app.getPath('userData'),
       sessions: () => allSessions(),
+      rules: settings.data.vpnRules || {},
+      config: () => settings.data.vpn?.config,
+      onTunnel: (kind, st) => {   // tunnel d'une règle par site prêt : on recharge les pages qui l'attendaient
+        if (process.env.NEXA_SMOKE) console.log('TUNNEL', kind, JSON.stringify(st));
+        if (st.status === 'on') {
+          for (const t of tabs.values()) {
+            if (!t.wc || t.private || !isWeb(t.url) || vpn.routeFor(hostOf(t.url)) !== kind) continue;
+            if (t.error) t.wc.loadURL(t.url).catch(() => {}); else t.wc.reload();   // page d'erreur « bloquée » : on recharge l'adresse d'origine
+          }
+        } else if (st.status === 'error') toast(`VPN ${VPN_NAMES[kind]} (règle de site) : ${st.detail}`);
+        pushState();
+      },
       onState: (st) => {
-        for (const t of tabs.values()) try { t.wc?.setWebRTCIPHandlingPolicy(st.mode !== 'off' ? 'disable_non_proxied_udp' : 'default_public_interface_only'); } catch {}
+        for (const t of tabs.values()) try { t.wc?.setWebRTCIPHandlingPolicy(st.mode !== 'off' || (isWeb(t.url) && vpn.routeFor(hostOf(t.url)) !== 'direct') ? 'disable_non_proxied_udp' : 'default_public_interface_only'); } catch {}
         if (process.env.NEXA_SMOKE) console.log('VPN', JSON.stringify(st));
         if (st.status === 'on') { toast(`VPN ${VPN_NAMES[st.mode]} actif${st.loc ? ' · sortie : ' + st.loc : ''}`); sfx('on'); }
         else if (st.status === 'error') { toast(`VPN : ${st.detail}`); sfx('error'); }
@@ -4365,6 +4524,9 @@ function runSmoke(dir) {
       else if (s === 'wins') { saveCtx(); console.log('WINS', wins.indexOf(cur), JSON.stringify(wins.map((W) => ({ active: tabs.get(W.activeId)?.url, tabs: W.order.map((id) => tabs.get(id)?.url), visible: W.win.isVisible(), views: W.win.contentView.children.length })))); }
       else if (s.startsWith('focus:')) useCtx(wins[Number(s.slice(6))]);
       else if (s === 'pin') togglePin(activeTab());
+      else if (s.startsWith('siterule:')) { const [d, r] = s.slice(9).split('='); setSiteRule('https://' + d + '/', r); await new Promise((res) => setTimeout(res, 600)); }
+      else if (s === 'routes') console.log('ROUTES', JSON.stringify({ rules: settings.data.vpnRules, tunnels: vpn.tunnels(), pac: vpn.proxyConfig() }));
+      else if (s === 'cookies') console.log('COOKIES total=', settings.data.cookiesTotal || 0, 'page=', !!activeTab()?.cookieDoc);
       else if (s === 'split') toggleSplit();
       else if (s === 'splitnotes') splitInternal('notes');
       else if (s === 'splitplanning') splitInternal('planning');

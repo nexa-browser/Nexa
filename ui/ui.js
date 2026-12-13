@@ -275,6 +275,11 @@ function renderToolbar() {
   if (raw.startsWith('https://')) { cls += ' https'; icon = 'i-lock'; tip = 'Connexion sécurisée'; }
   else if (raw.startsWith('http://')) { cls += ' insecure'; icon = 'i-warn'; tip = 'Connexion non sécurisée'; }
   else if (raw.startsWith('nexa://') && !isHome(raw)) { cls += ' internal'; icon = 'i-logo'; tip = 'Page Nexa'; }
+  // règle VPN propre au site : petit repère sur l'icône (WARP / Tor / direct)
+  const route = a?.route;
+  if (route) { cls += ' routed route-' + route; tip += route === 'direct' ? ' · hors VPN pour ce site' : ` · toujours via ${route === 'tor' ? 'Tor' : 'Cloudflare WARP'} pour ce site`; }
+  if (a?.cookies) tip += ' · bannière de cookies refusée';
+  if (raw.startsWith('http')) tip += ' — clic : protection et VPN pour ce site';
   sec.className = cls; sec.title = tip;
   if (sec.dataset.icon !== icon) { sec.dataset.icon = icon; sec.innerHTML = svg(icon); }
 
@@ -415,6 +420,7 @@ $('#light').onclick = () => { sfx('tap'); api.send('light-toggle'); };
 $('#mic').onclick = () => api.send('voice');
 $('#notes').onclick = () => { sfx('tap'); api.send('notes'); };
 $('#shield').onclick = () => api.send('adblock');
+$('#secure').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); sfx('tap'); api.send('site-menu', { x: r.left - 4, y: r.bottom + 8 }); };
 $('#keys').onclick = (e) => { sfx('tap'); const r = e.currentTarget.getBoundingClientRect(); api.send('keys-menu', { x: r.left, y: r.bottom + 2 }); };
 $('#ext').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('ext-menu', { x: r.left, y: r.bottom + 2 }); };
 $('#vpn').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('vpn-menu', { x: r.left, y: r.bottom + 2 }); };

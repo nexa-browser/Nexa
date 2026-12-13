@@ -310,7 +310,7 @@ function renderStats() {
   if (!data.adblock) { f.textContent = 'Bloqueur de pubs et de pop-ups désactivé'; return; }
   const fr = (n) => n.toLocaleString('fr-FR');
   f.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 3.8l6.5 2.4v5c0 4.2-2.8 7.1-6.5 8.4-3.7-1.3-6.5-4.2-6.5-8.4v-5z"/><path d="M9.3 12l1.9 1.9 3.6-3.6"/></svg>
-    <span><b>${fr(data.trackersTotal || 0)}</b> traqueurs, <b>${fr(Math.max(0, data.blockedTotal - (data.trackersTotal || 0)))}</b> pubs et <b>${fr(data.popupsTotal)}</b> pop-ups bloqués</span>`;
+    <span><b>${fr(data.trackersTotal || 0)}</b> traqueurs, <b>${fr(Math.max(0, data.blockedTotal - (data.trackersTotal || 0)))}</b> pubs et <b>${fr(data.popupsTotal)}</b> pop-ups bloqués${data.cookieReject ? ` · <b>${fr(data.cookiesTotal || 0)}</b> bannières cookies refusées` : ''}</span>`;
 }
 
 let first = true;
