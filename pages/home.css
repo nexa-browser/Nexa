@@ -11,7 +11,6 @@
 #date::first-letter { text-transform: uppercase; }
 #greeting {
   margin: 22px 0 0; font: 400 clamp(40px, 6vw, 60px)/1.05 var(--serif); letter-spacing: -.015em; color: var(--text);
-  animation: rise .5s cubic-bezier(.2, .8, .2, 1) both;
 }
 #greeting em { font-style: italic; color: var(--text-2); }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
@@ -130,7 +129,7 @@ kbd { font: 500 11px var(--sans); color: var(--text-3); padding: 5px 10px; borde
 .workspace { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 640px; margin: 26px auto 0; }
 @media (max-width: 640px) { .workspace { grid-template-columns: 1fr; } }
 .ws-card { display: flex; align-items: center; gap: 14px; padding: 12px 18px 12px 12px; border-radius: 24px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line);
-  transition: background .18s, transform .18s, box-shadow .18s; animation: rise .45s cubic-bezier(.2, .8, .2, 1) both; }
+  transition: background .18s, transform .18s, box-shadow .18s; }
 .ws-card:hover { background: var(--card-2); transform: translateY(-2px); box-shadow: inset 0 0 0 1px var(--line-2), 0 14px 34px rgba(0,0,0,.3); }
 .ws-ic { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 16px; background: var(--card-3); flex: none; }
 .ws-ic svg { width: 22px; height: 22px; fill: none; stroke: var(--text); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -215,9 +214,12 @@ body.has-wall .stats { color: var(--text-2); }
 .city .field { flex: 1; height: 36px; }
 .city .btn-main { height: 36px; }
 .c-msg { min-height: 16px; margin-top: 6px; font-size: 12px; color: var(--text-3); }
-.credit { position: absolute; left: 18px; top: 14px; max-width: 46vw; font-size: 11.5px; color: rgba(255,255,255,.55); text-shadow: 0 1px 8px rgba(0,0,0,.8);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.credit:hover { color: #fff; }
+.credit { position: fixed; right: 168px; bottom: 27px; z-index: 3; max-width: min(34vw, calc(100vw - 620px)); font-size: 11.5px; text-align: right;
+  color: rgba(255,255,255,.7); text-shadow: 0 1px 8px rgba(0,0,0,.8); text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .4; transition: opacity .35s ease, color .35s ease; }
+.credit:hover { opacity: 1; color: #fff; }
+@media (max-width: 1000px) { .credit { display: none; } }
+body:has(#def-ask:not([hidden])) .credit { opacity: 0; pointer-events: none; }
 
 /* Personnalisation : onglets */
 .c-tabs { display: flex; gap: 2px; margin: 14px 0 4px; padding: 3px; border-radius: 14px; background: var(--card-2); }
@@ -338,3 +340,43 @@ body, body.has-wall { background: transparent; }
 .def-ask .x:hover { background: var(--card); color: var(--text); }
 .def-ask.done { box-shadow: inset 0 0 0 1px var(--line-2), 0 0 0 4px rgba(255, 255, 255, .04), 0 24px 60px rgba(0, 0, 0, .45); }
 @media (max-width: 820px), (max-height: 560px) { .def-ask { bottom: 58px; padding: 12px 12px 12px 14px; } .def-logo { width: 32px; height: 32px; } }
+
+/* ───────── Motion design ───────── */
+/* Cartes en verre : reflet spéculaire qui suit le curseur sur le contour + élévation « ressort » */
+.spec { position: relative; isolation: isolate; transition: transform .45s cubic-bezier(.22, 1, .36, 1), background .2s, box-shadow .25s; }
+.spec::after, .spec::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s ease; }
+.spec::after {   /* liseré de 1 px éclairé */
+  padding: 1px; background: radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,.6), rgba(255,255,255,.14) 45%, transparent 72%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.spec::before { z-index: -1; background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,.055), transparent 70%); }
+.spec:hover::after, .spec:hover::before { opacity: 1; }
+.tile.spec:hover, .ws-card.spec:hover, a.fact.news.spec:hover { transform: translateY(-2px); }
+.spec:active { transform: translateY(0) scale(.985); transition-duration: .12s; }
+@media (prefers-color-scheme: light) {
+  .spec::after { background: radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%), rgba(0,0,0,.28), rgba(0,0,0,.06) 45%, transparent 72%); }
+  .spec::before { background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,.5), transparent 70%); }
+}
+
+/* Ouverture d'un onglet : le haut de page apparaît en cascade (30 ms d'écart, léger flou entrant) */
+body.pre .meta, body.pre #greeting, body.pre #search, body.pre .shortcuts, body.pre .workspace { opacity: 0; }
+.enter { animation: enter .62s cubic-bezier(.22, 1, .36, 1) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+@keyframes enter { from { opacity: 0; transform: translateY(10px) scale(.985); filter: blur(4px); } }
+
+/* Fond animé en pause quand la page n'est pas regardée (fenêtre en arrière-plan, autre onglet) */
+body.idle .wall, body.idle .wall * { animation-play-state: paused !important; }
+
+/* « Libérer » : compteur qui défile + onde */
+.mem-btn { position: relative; }
+.mem-btn::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 0 rgba(255,255,255,.35); opacity: 0; }
+.mem-btn.freed::after { animation: mem-wave .9s cubic-bezier(.22, 1, .36, 1); }
+@keyframes mem-wave { from { opacity: 1; box-shadow: 0 0 0 0 rgba(255,255,255,.35); } to { opacity: 0; box-shadow: 0 0 0 14px rgba(255,255,255,0); } }
+#mem-txt { font-variant-numeric: tabular-nums; }
+#mem-txt .gain { margin-left: 6px; color: var(--text); font-weight: 600; animation: gain-in .5s cubic-bezier(.22, 1, .36, 1) both; display: inline-block; }
+@keyframes gain-in { from { opacity: 0; transform: translateY(5px); filter: blur(3px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .enter, .mem-btn.freed::after, #mem-txt .gain { animation: none; }
+  .spec { transition: background .2s; }
+  .tile.spec:hover, .ws-card.spec:hover, a.fact.news.spec:hover { transform: none; }
+}

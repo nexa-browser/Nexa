@@ -525,7 +525,7 @@ function discardTab(tab) {
 //  • délai normal 10 min ; 5 min si Windows a < 25 % de RAM libre ; 2 min sous 12 %
 //  • un onglet d'arrière-plan très gourmand (> 450 Mo) s'endort après 3 min
 //  • jamais un onglet affiché ou qui joue du son (ni un onglet avec les DevTools ouverts)
-function discardIdleTabs(force = false) {
+function discardIdleTabs(force = false, slept = null) {
   const now = Date.now();
   const free = os.freemem() / os.totalmem();
   const after = free < 0.12 ? 2 * 60 * 1000 : free < 0.25 ? 5 * 60 * 1000 : DISCARD_AFTER;
@@ -539,7 +539,7 @@ function discardIdleTabs(force = false) {
     const idle = now - tab.lastActive;
     let big = false;
     if (heavy && idle > 3 * 60 * 1000) { try { big = (heavy.get(tab.wc.getOSProcessId()) || 0) > 450; } catch {} }
-    if (force || idle > after || big) n += discardTab(tab) ? 1 : 0;
+    if ((force || idle > after || big) && discardTab(tab)) { n++; slept?.push(tab); }
   }
   return n;
 }
@@ -3044,7 +3044,13 @@ function applySecureDns() {
 // ───── Libérer la mémoire ─────
 async function freeMemory() {
   const before = await refreshMemory(true);
-  const n = discardIdleTabs(true);
+  const slept = [];
+  const n = discardIdleTabs(true, slept);
+  // petite onde sur les onglets qui viennent de s'endormir, dans la barre de leur fenêtre
+  for (const W of wins) {
+    const ids = slept.filter((t) => t.W === W).map((t) => t.id);
+    if (ids.length && !W.win.isDestroyed()) W.win.webContents.send('tabs-slept', ids);
+  }
   if (!voiceListening && !wakeWanted()) ai.whisper.stop();
   if (pcProc) { try { pcProc.kill(); } catch {} }
   await new Promise((r) => setTimeout(r, 1800));   // le temps que Windows récupère la mémoire
@@ -3377,6 +3383,8 @@ function runSmoke(dir) {
       else if (s === 'merge') { const b = wins[0].win.getContentBounds(); detachTab(activeId, { x: b.x + 300, y: b.y + 20, dx: 30 }); await new Promise((r) => setTimeout(r, 800)); }
       else if (s === 'ghupdate') await checkGithubUpdate({ force: true });
       else if (s.startsWith('lens:')) { console.log('LENS fichier', await searchImageFile(s.slice(5))); }
+      else if (s.startsWith('hover:')) { const [x, y] = s.slice(6).split(',').map(Number); activeTab()?.wc?.sendInputEvent({ type: 'mouseMove', x, y }); }
+      else if (s === 'mousepath') { const wc = activeTab()?.wc; for (let k = 0; k <= 30; k++) { wc?.sendInputEvent({ type: 'mouseMove', x: 200 + k * 25, y: 420 + Math.sin(k / 3) * 60 }); await new Promise((r) => setTimeout(r, 16)); } }
       else if (s.startsWith('lensimg:')) console.log('LENSIMG', await searchPageImage(activeTab(), s.slice(8)));
       else if (s === 'lenstab') { const t = activeTab(); console.log('LENSTAB', JSON.stringify({ n: order.length, url: t?.url?.slice(0, 120), title: t?.title, pending: !!t?.lensImg })); }
       else if (s === 'addrmenu') { console.log('ADDRMENU', JSON.stringify((await addressMenuTemplate({ sel: true })).filter((i) => i.label).map((i) => (i.enabled === false ? '(x) ' : '') + i.label))); }

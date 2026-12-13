@@ -138,12 +138,12 @@ function renderShortcuts() {
   const box = $('#shortcuts');
   if (data.private) { box.innerHTML = ''; return; }
   box.innerHTML = data.shortcuts.map((s, i) => `
-    <a class="tile" href="${esc(s.url)}" data-host="${esc(host(s.url))}" title="${esc(s.url)}">
+    <a class="tile spec" href="${esc(s.url)}" data-host="${esc(host(s.url))}" title="${esc(s.url)}">
       <span class="ic">${iconFor(s.url, s.title)}</span>
       <span class="lbl">${esc(s.title)}</span>
       <button class="rm" data-i="${i}" title="Retirer">×</button>
     </a>`).join('') + `
-    <div class="tile add" id="add-tile" title="Ajouter un raccourci"><span class="ic">+</span><span class="lbl">Ajouter</span></div>`;
+    <div class="tile add spec" id="add-tile" title="Ajouter un raccourci"><span class="ic">+</span><span class="lbl">Ajouter</span></div>`;
   box.querySelectorAll('.rm').forEach((b) => b.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
     await nexa.call('remove-shortcut', Number(b.dataset.i));
@@ -221,7 +221,7 @@ function chooseNews() {
 }
 function newsCard(n) {
   const el = document.createElement('a');
-  el.className = 'fact news';
+  el.className = 'fact news spec';
   el.href = n.link;
   el.innerHTML = `<div class="pic"><span class="emo">📰</span><span class="tag">Actualité${n.date ? ' · ' + ago(n.date) : ''}</span></div>
     <h3>${esc(n.title)}</h3>${n.desc ? `<p>${esc(n.desc)}</p>` : ''}`;
@@ -230,7 +230,7 @@ function newsCard(n) {
 }
 function skeletonCard() {
   const el = document.createElement('article');
-  el.className = 'fact news loading';
+  el.className = 'fact news spec loading';
   el.innerHTML = '<div class="pic"><span class="tag">Actualité</span></div><h3><span class="sk"></span><span class="sk short"></span></h3>';
   return el;
 }
@@ -329,8 +329,53 @@ async function load() {
   renderShortcuts();
   renderBookmarks();
   renderStats();
+  enter();
 }
 load();
+
+// ───────── Motion design ─────────
+// Ouverture : pastille, titre, recherche puis tuiles apparaissent en cascade (une seule fois)
+let entered = false;
+function enter() {
+  if (entered) return;
+  entered = true;
+  const els = document.querySelectorAll('.meta, #greeting, #search, #shortcuts .tile, #workspace .ws-card');
+  els.forEach((el, i) => { el.style.setProperty('--i', i); el.classList.add('enter'); });
+  document.body.classList.remove('pre');
+}
+setTimeout(enter, 700);   // filet de sécurité si l'accueil met du temps à répondre
+// Reflet qui suit le curseur sur les cartes en verre (une mise à jour par image au plus)
+{
+  let target = null, px = 0, py = 0, queued = false;
+  const paint = () => {
+    queued = false;
+    if (!target?.isConnected) return;
+    const r = target.getBoundingClientRect();
+    target.style.setProperty('--mx', `${px - r.left}px`);
+    target.style.setProperty('--my', `${py - r.top}px`);
+  };
+  document.addEventListener('pointermove', (e) => {
+    target = e.target.closest?.('.spec') || null;
+    if (!target) return;
+    px = e.clientX; py = e.clientY;
+    if (!queued) { queued = true; requestAnimationFrame(paint); }
+  }, { passive: true });
+}
+// Fond animé : en pause quand la fenêtre n'a pas le focus ou que l'onglet est caché (0 % de GPU)
+{
+  let t = 0;
+  const idle = (on) => { clearTimeout(t); if (on) t = setTimeout(() => document.body.classList.add('idle'), 1200); else document.body.classList.remove('idle'); };
+  window.addEventListener('blur', () => idle(true));
+  window.addEventListener('focus', () => idle(false));
+  document.addEventListener('visibilitychange', () => idle(document.hidden));
+  // la souris qui bouge vraiment au-dessus de la fenêtre la réveille (Chromium envoie aussi des « faux » mouvements sur place : ignorés)
+  let lx = -1, ly = -1;
+  document.addEventListener('pointermove', (e) => {
+    if (e.clientX === lx && e.clientY === ly) return;
+    lx = e.clientX; ly = e.clientY;
+    if (document.body.classList.contains('idle')) idle(false);
+  }, { passive: true });
+}
 
 // ───────── Sons ─────────
 const sfx = (n) => window.NexaSfx?.play(n);
@@ -662,9 +707,25 @@ const go = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' Go
 async function renderMem() {
   if (data?.private) { $('#mem-bar').hidden = true; return; }
   const m = await nexa.call('memory-info').catch(() => null);
-  if (!m || $('#mem-btn').classList.contains('busy')) return;
+  if (!m || $('#mem-btn').classList.contains('busy') || Date.now() < memHold) return;
   $('#mem-txt').textContent = `Nexa utilise ${go(m.usedMB)}`;
   $('#mem-btn').classList.toggle('high', m.usedMB > 2048);
+}
+// « 916 Mo » qui défile jusqu'à « 612 Mo », puis le gain apparaît
+let memHold = 0;   // le résultat reste affiché quelques secondes
+function rollMem(from, to, freed) {
+  const el = $('#mem-txt'), b = $('#mem-btn');
+  memHold = Date.now() + 4800;
+  b.classList.remove('freed'); void b.offsetWidth; b.classList.add('freed');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.innerHTML = `Nexa utilise ${go(to)}<span class="gain">−${go(freed)}</span>`; return; }
+  const t0 = performance.now(), ms = 1100;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 4);
+    el.textContent = `Nexa utilise ${go(from + (to - from) * e)}`;
+    if (k < 1) requestAnimationFrame(step);
+    else el.innerHTML = `Nexa utilise ${go(to)}<span class="gain">−${go(freed)}</span>`;
+  };
+  requestAnimationFrame(step);
 }
 $('#mem-btn').onclick = async () => {
   const b = $('#mem-btn');
@@ -673,7 +734,8 @@ $('#mem-btn').onclick = async () => {
   const r = await nexa.call('memory-free').catch(() => null);
   b.classList.remove('busy');
   if (r) {
-    $('#mem-txt').textContent = r.freed > 20 ? `${go(r.freed)} libérés · ${go(r.after)}` : `Déjà au plus bas · ${go(r.after)}`;
+    if (r.freed > 20) rollMem(r.before, r.after, r.freed);
+    else $('#mem-txt').textContent = `Déjà au plus bas · ${go(r.after)}`;
     $('#mem-act').textContent = r.tabs ? `${r.tabs} onglet${r.tabs > 1 ? 's' : ''} endormi${r.tabs > 1 ? 's' : ''}` : 'OK';
     sfx('done');
   }

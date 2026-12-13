@@ -189,10 +189,10 @@
     const AGE = new Float32Array(CAP), LIFE = new Float32Array(CAP), SZ = new Float32Array(CAP), COL = new Uint8Array(CAP);
     let n = 0, W = 0, H = 0, BIN = 3, heights = new Float32Array(1), pal = paletteOf(conf);
     let mx = -1, my = -1, pmx = -1, pmy = -1, mvx = 0, mvy = 0, inside = false, pressed = false, last = performance.now(), dirty = true;
-    let running = false, lastDraw = 0, fade = 0;
+    let running = false, lastDraw = 0, fade = 0, push = 0;
     const lightBg = matchMedia('(prefers-color-scheme: light)');
     // la boucle ne tourne que s'il y a quelque chose à animer (0 % de processeur au repos)
-    function wake() { if (!running && canvas.isConnected) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+    function wake() { if (!running && canvas.isConnected && !document.hidden) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
     const ctl = new AbortController();
     const opt = { passive: true, signal: ctl.signal };
 
@@ -229,7 +229,8 @@
     }, opt);
     // curseur sorti de la page (vers la barre d'onglets, une autre fenêtre…) : on arrête de verser
     window.addEventListener('pointerout', (e) => { if (!e.relatedTarget) { inside = false; pressed = false; } }, opt);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { inside = false; pressed = false; } }, opt);
+    // onglet caché : la boucle s'arrête net (0 % de GPU), et repart au retour
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { inside = false; pressed = false; } else { dirty = true; wake(); } }, opt);
     window.addEventListener('blur', () => { pressed = false; }, opt);
     window.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || onUi(e.target)) return;
@@ -244,10 +245,13 @@
 
     function frame(now) {
       if (!canvas.isConnected) { ctl.abort(); running = false; if (sandActive?.canvas === canvas) sandActive = null; return; }
+      if (document.hidden) { running = false; return; }
       const dt = Math.min(50, now - last); last = now;
       const f = dt / 16.667, c = conf;
       // vitesse du curseur, lissée
       if (mx >= 0) { mvx = mvx * 0.6 + (mx - pmx) * 0.4; mvy = mvy * 0.6 + (my - pmy) * 0.4; pmx = mx; pmy = my; }
+      // souffle du curseur : monte et retombe en douceur (pas d'à-coup quand il entre ou sort)
+      push += ((inside && mx >= 0 ? 1 : 0) - push) * Math.min(1, 0.12 * f);
       if (inside && mx >= 0) {
         const moved = Math.hypot(mvx, mvy);
         let count = 0;
@@ -272,9 +276,15 @@
         if (AGE[i] > LIFE[i]) { n--; X[i] = X[n]; Y[i] = Y[n]; VX[i] = VX[n]; VY[i] = VY[n]; AGE[i] = AGE[n]; LIFE[i] = LIFE[n]; SZ[i] = SZ[n]; COL[i] = COL[n]; i--; continue; }
         let vx = VX[i] + (c.wind + (Math.random() - 0.5) * turb) * f;
         let vy = VY[i] + (c.gravity + (Math.random() - 0.5) * turb) * f;
-        if (R > 0 && inside) {
+        if (R > 0 && push > 0.01 && mx >= 0) {
+          // inertie : poussée à décroissance douce (smoothstep) et grains entraînés dans le sillage du curseur ;
+          // le frottement de l'air les ramène ensuite lentement à leur chute naturelle
           const dx = X[i] - mx, dy = Y[i] - my, d2 = dx * dx + dy * dy;
-          if (d2 < R2 && d2 > 1) { const d = Math.sqrt(d2), k = (1 - d / R) * 0.8 * f / d; vx += dx * k; vy += dy * k; }
+          if (d2 < R2 && d2 > 1) {
+            const d = Math.sqrt(d2), q = 1 - d / R, sm = q * q * (3 - 2 * q) * push, k = sm * 0.55 * f / d;
+            vx += dx * k + (mvx - vx) * sm * 0.06 * f;
+            vy += dy * k + (mvy - vy) * sm * 0.06 * f;
+          }
         }
         vx *= drag; vy *= drag;
         let x = X[i] + vx * f, y = Y[i] + vy * f;

@@ -387,6 +387,16 @@ $('#find-close').onclick = () => api.send('find-close');
 // ───────── Toast ─────────
 let toastTimer = null;
 api.on('sfx', (name) => sfx(name));
+// « Libérer » : une onde parcourt les onglets mis en veille, l'un après l'autre
+api.on('tabs-slept', (ids) => {
+  if (drag || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  (ids || []).map((id) => tabEls.get(id)).filter(Boolean).forEach((el, i) => {
+    el.classList.remove('zzz'); void el.offsetWidth;
+    el.style.setProperty('--d', `${i * 70}ms`);
+    el.classList.add('zzz');
+    setTimeout(() => el.classList.remove('zzz'), 1100 + i * 70);
+  });
+});
 api.on('toast', (msg) => {
   const t = $('#toast');
   t.textContent = msg; t.hidden = false;
