@@ -274,6 +274,20 @@ async function handle(text, ctx) {
     }
   }
 
+  // ───── Espaces (« passe en mode Cours », « ouvre mon espace Travail ») ─────
+  if (ctx.spaces?.length && (m = /^(?:(?:passe|bascule|change|mets? toi|mets? moi|va|ouvre|active|lance|retourne|reviens|repasse)\s+)?(?:(?:en|sur|dans|vers|a|au)\s+)?(?:(?:mon|ma|le|la)\s+|l ?')?(mode|espace)\s+(?:de |d |du |des )?(.+)$/.exec(t))) {
+    const said = m[2].split(' ').filter((w) => w.length > 2);
+    const hit = ctx.spaces.find((x) => norm(x.name).split(/[^a-z0-9]+/).some((k) => k.length > 2 && said.some((w) => w === k || (w.length > 3 && k.startsWith(w)) || (k.length > 3 && w.startsWith(k)))));
+    const spoken = (n) => n.replace(/\s*\/\s*/g, ' et ');
+    if (hit) {
+      if (hit.id === ctx.space) return { reply: `Tu es déjà dans l'espace ${spoken(hit.name)}.` };
+      ctx.switchSpace(hit.id);
+      return { reply: `Espace ${spoken(hit.name)}.` };
+    }
+    // « mode sombre », « mode privé »… ne sont pas des espaces : on laisse passer
+    if (m[1] === 'espace') return { reply: `Je ne connais pas cet espace. Tes espaces : ${listJoin(ctx.spaces.map((x) => x.name.split('/')[0].trim()))}.` };
+  }
+
   // ───── Emploi du temps ─────
   if (/(prochain cours|cours suivant|emploi du temps|quels cours|mes cours|j ?'? ?ai cours)/.test(t) && !/^(ouvre|affiche|montre)/.test(t) && !ctx.timetable?.courses?.length) {
     return { reply: "Ton emploi du temps est encore vide. Tu peux le remplir dans Planning, puis je te dirai tes cours." };
@@ -496,7 +510,7 @@ function grammar(shortcuts) {
   const phrases = new Set();
   for (const s of sites) { phrases.add(`ouvre ${s}`); phrases.add(`va sur ${s}`); }
   [
-    'nouvel onglet', "ferme l'onglet", 'onglet privé', 'onglet suivant', 'onglet précédent', 'retour', 'page suivante', 'actualise',
+    'passe en mode cours', 'ouvre mon espace travail', 'espace perso', 'nouvel onglet', "ferme l'onglet", 'onglet privé', 'onglet suivant', 'onglet précédent', 'retour', 'page suivante', 'actualise',
     'descends', 'monte', 'tout en haut', 'tout en bas', 'zoom avant', 'zoom arrière', 'plein écran',
     'quelle heure est-il', 'quel jour sommes-nous', 'mon prochain cours',
     "quels cours aujourd'hui", 'quels cours demain', 'quels cours après-demain', "j'ai quoi demain", "j'ai quoi aujourd'hui",

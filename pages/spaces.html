@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Espaces</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .lead { margin: -8px 2px 26px; color: var(--text-3); font-size: 13.5px; line-height: 1.6; max-width: 640px; }
+    .grid { display: grid; gap: 10px; }
+    .sp { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 20px;
+      background: var(--card); box-shadow: inset 0 0 0 1px var(--line); animation: rise .45s cubic-bezier(.22, 1, .36, 1) backwards; animation-delay: calc(var(--i) * 40ms); }
+    .sp.cur { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 60%, transparent); }
+    .badge { width: 44px; height: 44px; border-radius: 15px; display: grid; place-items: center; color: var(--text);
+      background: color-mix(in srgb, var(--c) 24%, var(--card-3)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 50%, transparent); }
+    .badge svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .mid { min-width: 0; display: grid; gap: 8px; }
+    .name { height: 34px; border-radius: 11px; border: 0; padding: 0 11px; background: transparent; color: var(--text); font: 600 15px var(--sans);
+      box-shadow: inset 0 0 0 1px transparent; transition: box-shadow .15s, background .15s; max-width: 340px; }
+    .name:hover { background: var(--card-2); }
+    .name:focus { outline: 0; background: var(--card-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+    .row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-left: 11px; }
+    .icons, .colors { display: flex; gap: 3px; }
+    .icons button { width: 26px; height: 26px; border-radius: 8px; border: 0; background: none; color: var(--text-3); display: grid; place-items: center; }
+    .icons button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .icons button:hover { background: var(--card-3); color: var(--text-2); }
+    .icons button.on { background: var(--card-3); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+    .colors button { width: 18px; height: 18px; border-radius: 50%; border: 0; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); transition: transform .25s cubic-bezier(.3, 1.6, .5, 1); }
+    .colors button:hover { transform: scale(1.15); }
+    .colors button.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--sw); }
+    .meta { font-size: 12px; color: var(--text-3); }
+    .acts { display: flex; gap: 6px; align-items: center; }
+    .acts button { height: 30px; padding: 0 11px; border-radius: 10px; border: 0; background: none; color: var(--text-3); font-size: 12px; transition: background .15s, color .15s; }
+    .acts button:hover { background: var(--card-3); color: var(--text); }
+    .acts button.go { background: var(--card-3); color: var(--text); }
+    .acts button.del:hover { background: #2a1f20; color: #f1b5b5; }
+    .add { margin-top: 10px; height: 52px; width: 100%; border-radius: 18px; border: 1px dashed var(--line-2); background: none; color: var(--text-3); font-size: 13.5px; transition: background .15s, color .15s; }
+    .add:hover { background: var(--card); color: var(--text); }
+    .auto { margin-top: 36px; padding: 18px; border-radius: 20px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+    .auto h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+    .auto p { margin: 0 0 14px; color: var(--text-3); font-size: 13px; line-height: 1.55; }
+    .auto .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13.5px; color: var(--text-2); }
+    .auto select { height: 32px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--card-3); color: var(--text); font: 13px var(--sans); padding: 0 8px; }
+    .switch { position: relative; width: 40px; height: 24px; border-radius: 12px; background: var(--card-3); box-shadow: inset 0 0 0 1px var(--line-2); border: 0; transition: background .2s; flex: none; }
+    .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-3); transition: transform .3s cubic-bezier(.3, 1.5, .5, 1), background .2s; }
+    .switch.on { background: #d6d6da; }
+    .switch.on::after { transform: translateX(16px); background: #141415; }
+    .note { margin-top: 26px; color: var(--text-3); font-size: 12.5px; line-height: 1.6; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); filter: blur(3px); } }
+    @media (prefers-color-scheme: light) { .acts button.del:hover { background: #fbe9e9; color: #a33a3a; } .switch.on { background: #2a2a2e; } .switch.on::after { background: #fff; } }
+    @media (prefers-reduced-motion: reduce) { .sp { animation: none; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="page-head"><h1>Espaces</h1></div>
+    <p class="lead">Chaque espace a ses propres onglets, cookies, connexions et données de sites : tu peux être connecté(e) à deux comptes Google ou Discord en même temps, un par espace.
+      Change d'espace avec la barre à gauche des onglets, Ctrl+K ou « Hey Nexa, passe en mode Cours ».</p>
+    <div id="list" class="grid"></div>
+    <button id="add" class="add">+ Nouvel espace</button>
+
+    <section class="auto" id="auto">
+      <h2>Avec ton emploi du temps</h2>
+      <p id="auto-hint">Nexa passe tout seul dans l'espace choisi au début de tes cours (semaines A et B comprises), puis revient après le dernier cours. Entre-temps, tu restes libre de changer.</p>
+      <div class="line">
+        <button class="switch" id="auto-on" role="switch" aria-label="Bascule automatique"></button>
+        <span>Pendant mes cours, passer dans</span><select id="auto-space"></select>
+        <span>puis revenir à</span><select id="auto-back"></select>
+      </div>
+    </section>
+    <p class="note">Les favoris, l'historique et les mots de passe de Nexa sont communs à tous les espaces. Les extensions fonctionnent dans l'espace « Perso ».</p>
+  </main>
+  <script src="sfx.js"></script>
+  <script src="space-icons.js"></script>
+  <script>
+    'use strict';
+    const $ = (s) => document.querySelector(s);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const sfx = (n) => window.NexaSfx?.play(n);
+    nexa.call('sounds').then((s) => s && window.NexaSfx?.config(s)).catch(() => {});
+    let D = null, saveT = null;
+
+    function render(focusId) {
+      $('#list').innerHTML = D.list.map((x, i) => `
+        <div class="sp${x.id === D.active ? ' cur' : ''}" data-id="${esc(x.id)}" style="--c:${esc(x.color)};--i:${i}">
+          <span class="badge">${nexaSpaceIcon(x.icon, '')}</span>
+          <div class="mid">
+            <input class="name" value="${esc(x.name)}" maxlength="30" aria-label="Nom de l'espace" spellcheck="false">
+            <div class="row2">
+              <div class="icons">${D.icons.map((k) => `<button data-icon="${k}" class="${k === x.icon ? 'on' : ''}" title="Icône">${nexaSpaceIcon(k, '')}</button>`).join('')}</div>
+              <div class="colors">${D.colors.map((c) => `<button data-color="${c}" style="--sw:${c}" class="${c === x.color ? 'on' : ''}" title="Couleur"></button>`).join('')}</div>
+              <span class="meta">${x.tabs ? `${x.tabs} onglet${x.tabs > 1 ? 's' : ''}` : 'Aucun onglet'}${x.id === D.active ? ' · espace actuel' : ''}</span>
+            </div>
+          </div>
+          <div class="acts">
+            ${x.id === D.active ? '' : '<button class="go" data-a="go">Ouvrir</button>'}
+            <button data-a="clear" title="Effacer ses cookies et données de sites">Déconnecter…</button>
+            ${x.id === 'perso' ? '' : '<button class="del" data-a="del">Supprimer</button>'}
+          </div>
+        </div>`).join('');
+      $('#add').hidden = D.list.length >= D.max;
+      const opts = (sel) => D.list.map((x) => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+      $('#auto-space').innerHTML = opts(D.auto.space);
+      $('#auto-back').innerHTML = opts(D.auto.back);
+      $('#auto-on').classList.toggle('on', !!D.auto.on);
+      $('#auto-on').setAttribute('aria-checked', String(!!D.auto.on));
+      if (!D.hasTimetable) $('#auto-hint').textContent = "Remplis d'abord ton emploi du temps dans Planning : Nexa pourra alors passer tout seul dans l'espace choisi pendant tes cours (semaines A et B comprises).";
+      if (focusId) { const inp = document.querySelector(`.sp[data-id="${focusId}"] .name`); inp?.focus(); inp?.select(); }
+    }
+    function save(now) {
+      clearTimeout(saveT);
+      const go = async () => { D = { ...D, ...(await nexa.call('spaces-set', { list: D.list.map(({ id, name, icon, color }) => ({ id, name, icon, color })), auto: D.auto })) }; };
+      if (now) return go();
+      saveT = setTimeout(go, 400);
+    }
+    const spaceOf = (el) => D.list.find((x) => x.id === el.closest('.sp')?.dataset.id);
+
+    document.addEventListener('input', (e) => {
+      if (!e.target.classList.contains('name')) return;
+      const x = spaceOf(e.target); if (!x) return;
+      x.name = e.target.value; save();
+    });
+    document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('name')) { save(true).then(() => render()); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('name')) e.target.blur(); });
+    document.addEventListener('click', async (e) => {
+      const ib = e.target.closest('[data-icon]'), cb = e.target.closest('[data-color]'), ab = e.target.closest('[data-a]');
+      const x = (ib || cb || ab) && spaceOf(ib || cb || ab);
+      if (ib && x) { x.icon = ib.dataset.icon; sfx('tick'); render(); save(true); }
+      else if (cb && x) { x.color = cb.dataset.color; sfx('tick'); render(); save(true); }
+      else if (ab && x) {
+        const a = ab.dataset.a;
+        if (a === 'go') { await nexa.call('space-switch', x.id); }
+        else if (a === 'clear') { await nexa.call('space-clear', x.id); }
+        else if (a === 'del' && await nexa.call('space-delete', x.id)) load();
+      }
+    });
+    $('#add').onclick = async () => {
+      const id = await nexa.call('space-add', { name: 'Nouvel espace' });
+      if (id) { sfx('pop'); await load(id); }
+    };
+    $('#auto-on').onclick = () => { D.auto.on = !D.auto.on; sfx(D.auto.on ? 'on' : 'off'); render(); save(true); };
+    $('#auto-space').onchange = (e) => { D.auto.space = e.target.value; save(true); };
+    $('#auto-back').onchange = (e) => { D.auto.back = e.target.value; save(true); };
+
+    async function load(focusId) { D = await nexa.call('spaces-get'); if (D) render(focusId); }
+    (async () => {
+      await load();
+      if (new URLSearchParams(location.search).has('new') && D && D.list.length < D.max) {
+        history.replaceState(null, '', location.pathname);
+        $('#add').click();
+      }
+    })();
+  </script>
+</body>
+</html>

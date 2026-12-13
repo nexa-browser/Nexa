@@ -9,6 +9,7 @@ const tabEls = new Map();
 const sfx = (name) => window.NexaSfx?.play(name);
 const svg = (id, cls = '') => `<svg class="ico ${cls}"><use href="#${id}"/></svg>`;
 const isHome = (url) => !url || url.startsWith('nexa://home');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ───────── Onglets ─────────
 function makeTab(id) {
@@ -47,7 +48,11 @@ function startTabDrag() {
   drag.to = drag.from;
   drag.rects = els.map((x) => x.getBoundingClientRect());
   drag.rect = drag.rects[drag.from];
-  drag.step = drag.rects.length > 1 ? drag.rects[1].left - drag.rects[0].left : drag.rect.width + 4;
+  drag.step = drag.rect.width + 4;
+  // les onglets épinglés restent entre eux, en tête
+  const pinned = els.filter((x) => x.classList.contains('pinned')).length;
+  const isPin = drag.el.classList.contains('pinned');
+  drag.lo = isPin ? 0 : pinned; drag.hi = isPin ? pinned - 1 : els.length - 1;
   drag.stripBottom = $('#tabstrip').getBoundingClientRect().bottom;
   drag.started = true;
   document.body.classList.add('tab-dragging');
@@ -67,7 +72,7 @@ function tabPointerMove(e) {
     document.body.classList.toggle('tab-tearing', outside);
     if (outside) sfx('tick');
   }
-  const minDx = rects[0].left - rect.left, maxDx = rects[rects.length - 1].right - rect.right;
+  const minDx = rects[drag.lo].left - rect.left, maxDx = rects[drag.hi].right - rect.right;
   const cx = Math.max(minDx, Math.min(maxDx, dx));
   const lift = drag.tear ? Math.max(-14, Math.min(dy, 22)) : Math.max(-3, Math.min(dy * 0.15, 6));
   drag.el.style.transform = `translate(${cx}px, ${lift}px)${drag.tear ? ' scale(.94)' : ''}`;
@@ -77,6 +82,7 @@ function tabPointerMove(e) {
     const center = rect.left + rect.width / 2 + cx;
     to = 0;
     rects.forEach((r, i) => { if (i !== from && center > r.left + r.width / 2) to++; });
+    to = Math.max(drag.lo, Math.min(drag.hi, to));
   }
   if (to !== drag.to) {
     drag.to = to;
@@ -155,12 +161,13 @@ function renderTabs() {
     if (container.children[i] !== el) container.insertBefore(el, container.children[i] || null);
     el.classList.toggle('active', t.id === state.activeId);
     el.classList.toggle('private', t.private);
+    el.classList.toggle('pinned', !!t.pinned);
     el.classList.toggle('loading', t.loading && !isHome(t.url));
     el.classList.toggle('asleep', !!t.asleep);
     const title = t.title || (isHome(t.url) ? 'Nouvel onglet' : t.url);
     const titleEl = el.querySelector('.title');
     if (titleEl.textContent !== title) titleEl.textContent = title;
-    el.title = title + (t.private ? ' — privé' : '') + (t.asleep ? ' — en veille (0 Mo)' : '');
+    el.title = title + (t.pinned ? ' — épinglé' : '') + (t.private ? ' — privé' : '') + (t.asleep ? ' — en veille (0 Mo)' : '');
     setFavicon(el, t);
     const au = el.querySelector('.audio');
     const show = t.audible || t.muted;
@@ -177,16 +184,54 @@ function renderTabs() {
 
 function sizeTabs() {
   const container = $('#tabs');
-  const avail = document.body.clientWidth - 142 - 10 - 34 - 40 - 48; // marges, logo, +, zone de drag
-  const n = Math.max(1, tabEls.size);
+  const pins = container.querySelectorAll('.tab.pinned').length;
+  // marges, logo, espaces, onglets épinglés, +, zone de drag
+  const avail = document.body.clientWidth - 142 - 10 - 34 - 40 - 48 - ($('#spaces').offsetWidth || 0) - pins * 44;
+  const n = Math.max(1, tabEls.size - pins);
   const w = Math.max(40, Math.min(210, (avail - 4 * (n - 1)) / n));
   for (const el of container.children) {
+    if (el.classList.contains('pinned')) { el.style.width = ''; el.style.flexBasis = ''; el.classList.remove('narrow'); continue; }
     el.style.width = w + 'px';
     el.style.flexBasis = w + 'px';
     el.classList.toggle('narrow', w < 90);
   }
 }
 window.addEventListener('resize', sizeTabs);
+
+// ───────── Espaces (à gauche des onglets) ─────────
+let spacesKey = '';
+function renderSpaces() {
+  const box = $('#spaces');
+  const list = state.spaces || [];
+  const key = JSON.stringify([list, state.space]);
+  if (key === spacesKey) return;
+  const before = box.dataset.space;
+  spacesKey = key;
+  const curSp = list.find((x) => x.id === state.space) || list[0];
+  document.body.style.setProperty('--space', curSp?.color || '#8e8e93');
+  document.body.classList.toggle('in-space', !!curSp && curSp.id !== 'perso');
+  box.hidden = list.length < 2;
+  box.innerHTML = list.map((x) => {
+    const on = x.id === state.space;
+    return `<button class="sp${on ? ' on' : ''}" data-id="${esc(x.id)}" style="--c:${esc(x.color)}" role="tab" aria-selected="${on}" title="${esc(x.name)}${on ? ' · espace actuel' : ''} · clic droit : options">${window.nexaSpaceIcon ? nexaSpaceIcon(x.icon) : ''}</button>`;
+  }).join('');
+  if (before && before !== state.space) {   // petite vague sur la barre quand on change d'espace
+    box.querySelector('.on')?.classList.add('pop');
+    document.body.classList.remove('space-swap'); void document.body.offsetWidth; document.body.classList.add('space-swap');
+    setTimeout(() => document.body.classList.remove('space-swap'), 500);
+  }
+  box.dataset.space = state.space || '';
+  sizeTabs();
+}
+$('#spaces').addEventListener('click', (e) => {
+  const b = e.target.closest('.sp');
+  if (b && b.dataset.id !== state?.space) { sfx('tick'); api.send('space', b.dataset.id); }
+});
+$('#spaces').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const b = e.target.closest('.sp');
+  api.send('space-menu', { id: b?.dataset.id, x: e.clientX, y: e.clientY });
+});
 
 // ───────── Barre d'outils ─────────
 let wasLoading = false;
@@ -411,7 +456,7 @@ api.on('toast', (msg) => {
 api.on('state', (s) => {
   state = s;
   if (s.sounds) window.NexaSfx?.config(s.sounds);
-  renderTabs(); renderToolbar();
+  renderSpaces(); renderTabs(); renderToolbar();
 });
 
 // ───────── « Hey Nexa » : écoute discrète en continu ─────────

@@ -344,7 +344,7 @@ function setAdblock(on) {
   settings.data.adblock = on;
   settings.save();
   if (blocker) {
-    for (const ses of [mainSession, privateSession]) {
+    for (const ses of allSessions()) {
       if (on) enableBlocking(ses);
       else if (blocker.isBlockingEnabled(ses)) blocker.disableBlockingInSession(ses);
     }
@@ -447,7 +447,7 @@ const activeTab = () => tabs.get(activeId);
 // presque rien. La page est (re)créée à l'activation, avec son historique.
 function createTab(url = HOME_URL, opts = {}) {
   const tab = {
-    id: ++seq, private: !!opts.private,
+    id: ++seq, private: !!opts.private, space: spaceGet(opts.space) ? opts.space : spaceOf(cur), pinned: !!opts.pinned,
     title: opts.title || (isHome(url) ? 'Nouvel onglet' : url), url, favicon: opts.favicon || null,
     loading: false, blocked: 0, trackers: 0, popups: 0, pendingStealth: 0,
     view: null, wc: null, discarded: true, navEntries: null, navIndex: 0,
@@ -456,6 +456,7 @@ function createTab(url = HOME_URL, opts = {}) {
   tabs.set(tab.id, tab);
   const idx = opts.afterActive && activeId != null ? order.indexOf(activeId) + 1 : order.length;
   order.splice(idx, 0, tab.id);
+  sortPinned();
 
   if (!opts.lazy) mountTab(tab);
   if (!opts.lazy && !opts.silent) sfx(opts.background ? 'pop' : 'open');
@@ -474,7 +475,7 @@ function mountTab(tab) {
   if (tab.W && tab.W !== cur) return inCtx(tab.W, () => mountTab(tab));
   const view = new WebContentsView({
     webPreferences: {
-      session: tab.private ? privateSession : mainSession,
+      session: tabSession(tab),
       preload: path.join(__dirname, 'preload-tab.js'),
       contextIsolation: true, sandbox: true, nodeIntegration: false,
       spellcheck: false,
@@ -491,7 +492,7 @@ function mountTab(tab) {
   wcToTab.set(tab.wc.id, tab);
   win.contentView.addChildView(view);
   wireTab(tab);
-  try { if (!tab.private) extensions?.addTab(tab.wc, win); } catch {}
+  try { if (extOk(tab)) extensions?.addTab(tab.wc, win); } catch {}
   applyIdentity(tab.wc);
   applyColorScheme(tab, tab.url);
   if (assistantView) win.contentView.addChildView(assistantView); // l'assistant reste au premier plan
@@ -773,7 +774,7 @@ function activateTab(id) {
   activeId = id;
   tab.lastActive = Date.now();
   if (!tab.wc) mountTab(tab);
-  try { if (!tab.private) extensions?.selectTab(tab.wc); } catch {}
+  try { if (extOk(tab)) extensions?.selectTab(tab.wc); } catch {}
   layout();
   pushState();
   if (!isHome(tab.url)) tab.wc.focus();
@@ -1016,7 +1017,7 @@ async function searchPageImage(tab, src) {
       if (m) return searchImage(m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3])), m[1], { private: tab.private });
     }
     if (/^https?:/.test(src)) {
-      const ses = tab.private ? privateSession : mainSession;
+      const ses = tabSession(tab);
       const r = await ses.fetch(src, { headers: { Referer: tab.url } }).catch(() => ses.fetch(src));
       if (r.ok) return searchImage(Buffer.from(await r.arrayBuffer()), r.headers.get('content-type') || '', { private: tab.private });
       // image protégée : Google va la chercher lui-même
@@ -1233,6 +1234,306 @@ function maybeOfferImport() {
   }, 1500);
 }
 
+// ─────────────────────────── Espaces de travail isolés ───────────────────────────
+// Chaque espace a sa propre partition Chromium (cookies, localStorage, IndexedDB, cache,
+// service workers) et son propre jeu d'onglets (épinglés compris) dans chaque fenêtre :
+// on peut être connecté à deux comptes Google ou Discord en même temps.
+// « Perso » garde la partition historique de Nexa (persist:nexa) : connexions et extensions conservées.
+// Sauvegarde (settings.json › spaces) :
+//   { list: [{ id, name, icon, color }], last: id, auto: { on, space, back },
+//     saved: { [id]: { tabs: [{ url, title, favicon, pinned? }], active: index } }, trash: [id] }
+const SPACE_ICONS = ['home', 'book', 'work', 'bag', 'game', 'music', 'chat', 'code', 'heart', 'star'];
+const SPACE_COLORS = ['#8e8e93', '#7d93b0', '#86a38a', '#b8a17a', '#b58a93', '#9b8fb8', '#7fa9a6', '#b39b86'];
+const SPACE_MAX = 8;
+const SPACES_URL = 'nexa://spaces/';
+const DEFAULT_SPACES = () => [
+  { id: 'perso', name: 'Perso', icon: 'home', color: '#8e8e93' },
+  { id: 'cours', name: 'Cours / Travail', icon: 'book', color: '#7d93b0' },
+  { id: 'achats', name: 'Shopping / Achats', icon: 'bag', color: '#b8a17a' },
+];
+const spacePartition = (id) => 'persist:nexa-sp-' + id;
+const spaceSessions = new Map();
+function spacesData() {
+  let s = settings.data.spaces;
+  if (!s || typeof s !== 'object' || !Array.isArray(s.list)) s = settings.data.spaces = { list: DEFAULT_SPACES(), last: 'perso', auto: { on: false, space: 'cours', back: 'perso' }, saved: {} };
+  if (!s.list.some((x) => x.id === 'perso')) s.list.unshift(DEFAULT_SPACES()[0]);
+  if (!s.saved || typeof s.saved !== 'object') s.saved = {};
+  if (!s.auto || typeof s.auto !== 'object') s.auto = { on: false, space: 'cours', back: 'perso' };
+  return s;
+}
+const spaceGet = (id) => spacesData().list.find((x) => x.id === id) || null;
+const spaceOf = (W) => (W && spaceGet(W.space) ? W.space : 'perso');
+function spaceSession(id) {
+  if (!id || id === 'perso' || !spaceGet(id)) return mainSession;
+  let ses = spaceSessions.get(id);
+  if (ses) return ses;
+  ses = session.fromPartition(spacePartition(id));
+  setupSession(ses);
+  if (settings.data.adblock && blocker) enableBlocking(ses);
+  const port = vpn?.port?.();
+  if (port) ses.setProxy({ proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<local>' }).catch(() => {});
+  spaceSessions.set(id, ses);
+  return ses;
+}
+const tabSession = (tab) => (tab?.private ? privateSession : spaceSession(tab?.space));
+const extOk = (tab) => !tab.private && (!tab.space || tab.space === 'perso');   // extensions : espace Perso
+const allSessions = () => [mainSession, privateSession, ...spaceSessions.values()].filter(Boolean);
+// dossiers des espaces supprimés : effacés au démarrage suivant (verrouillés tant que la session vit)
+function purgeSpaceTrash() {
+  const s = spacesData();
+  for (const id of s.trash || []) {
+    if (!/^[a-z0-9-]{1,24}$/.test(id) || spaceGet(id)) continue;
+    try { fs.rmSync(path.join(app.getPath('userData'), 'Partitions', 'nexa-sp-' + id), { recursive: true, force: true }); } catch {}
+  }
+  s.trash = [];
+}
+
+// Onglets épinglés : toujours en tête, compacts
+function sortPinned(o = order) {
+  const pin = o.filter((id) => tabs.get(id)?.pinned);
+  if (!pin.length) return;
+  o.splice(0, o.length, ...pin, ...o.filter((id) => !tabs.get(id)?.pinned));
+}
+function togglePin(tab) {
+  tab.pinned = !tab.pinned;
+  inCtx(tab.W, () => { sortPinned(); pushState(); });
+  sfx('tick');
+}
+
+const spaceTabsOf = (ids, active) => {
+  const list = ids.map((id) => tabs.get(id)).filter((t) => t && !t.private && t.url && !isHome(t.url));
+  return {
+    tabs: list.map((t) => ({ url: t.url, title: t.title, favicon: t.favicon, ...(t.pinned ? { pinned: true } : {}) })),
+    active: Math.max(0, list.indexOf(tabs.get(active))),
+  };
+};
+const spaceOpenElsewhere = (id, W) => wins.some((x) => x !== W && !x.win.isDestroyed() && (x.space === id || x.parked?.has(id)));
+// enregistre les onglets de chaque espace de la fenêtre (actif et rangés)
+function saveWindowSpaces(W) {
+  const s = spacesData();
+  const put = (id, ids, active) => { if (spaceGet(id) && !spaceOpenElsewhere(id, W)) s.saved[id] = spaceTabsOf(ids, active); };
+  for (const [id, p] of W.parked || []) put(id, p.order, p.activeId);
+  put(spaceOf(W), W.order, W.activeId);
+  if (s.saved.perso) { settings.data.lastSession = s.saved.perso.tabs; settings.data.lastActiveIndex = s.saved.perso.active; }
+}
+// rouvre les onglets enregistrés d'un espace dans la fenêtre courante (paresseusement)
+function restoreSpaceTabs(id) {
+  const sv = spacesData().saved[id];
+  const list = (sv?.tabs || (id === 'perso' ? settings.data.lastSession || [] : []))
+    .map((x) => (typeof x === 'string' ? { url: x } : x)).filter((x) => x && typeof x.url === 'string');
+  const last = Math.min(sv ? sv.active ?? list.length - 1 : settings.data.lastActiveIndex ?? list.length - 1, list.length - 1);
+  list.forEach((x, i) => createTab(x.url, { lazy: i !== last, background: i !== last, title: x.title, favicon: x.favicon, pinned: !!x.pinned, silent: true }));
+  sortPinned();
+  return list.length;
+}
+function dropTab(tab) {   // onglet rangé (hors de la barre) : fermé sans toucher à l'interface
+  tabs.delete(tab.id);
+  if (!tab.wc) return;
+  extForget(tab.wc); wcToTab.delete(tab.wc.id);
+  try { tab.W?.win.contentView.removeChildView(tab.view); } catch {}
+  try { if (!tab.wc.isDestroyed()) tab.wc.close(); } catch {}
+}
+
+// Bascule une fenêtre sur un autre espace : ses onglets actuels sont rangés (pas fermés)
+function switchSpace(id, opts = {}) {
+  const sp = spaceGet(id);
+  const W = opts.W || cur;
+  if (!sp || !W || W.win.isDestroyed()) return false;
+  if (spaceOf(W) === id) { if (!opts.quiet) toast(`Tu es déjà dans l'espace ${sp.name}`); return true; }
+  inCtx(W, () => {
+    if (findOpen) closeFind();
+    const prev = activeTab();
+    if (prev) prev.lastActive = Date.now();
+    const from = spaceOf(W);
+    W.parked.set(from, { order: order.slice(), activeId });
+    if (spaceGet(from) && !spaceOpenElsewhere(from, W)) spacesData().saved[from] = spaceTabsOf(order, activeId);
+    for (const tid of order) { try { tabs.get(tid)?.view?.setVisible(false); } catch {} }
+    const back = W.parked.get(id);
+    W.parked.delete(id);
+    W.space = id;
+    order.length = 0;
+    activeId = null;
+    if (back) order.push(...back.order.filter((x) => tabs.has(x)));
+    else if (!spaceOpenElsewhere(id, W)) restoreSpaceTabs(id);
+    if (!order.length && !opts.empty) createTab(HOME_URL, { silent: true });
+    const target = back && order.includes(back.activeId) ? back.activeId : (activeId ?? order[order.length - 1]);
+    if (target != null) activateTab(target);
+    if (W.win.isFocused() || wins.length === 1) spacesData().last = id;
+  });
+  settings.save();
+  if (!opts.quiet) { sfx('tick'); toast(opts.reason || `Espace ${sp.name}`); }
+  if (process.env.NEXA_SMOKE) console.log('SPACE', id, opts.reason || '');
+  pushState();
+  return true;
+}
+function cycleSpace(delta) {
+  const list = spacesData().list;
+  const i = list.findIndex((x) => x.id === spaceOf(cur));
+  switchSpace(list[(i + delta + list.length) % list.length].id);
+}
+// ouvre une adresse dans un autre espace (avec ses cookies à lui)
+function openInSpace(url, id) {
+  if (!spaceGet(id)) return;
+  switchSpace(id, { quiet: true, empty: true });
+  createTab(url || HOME_URL);
+  toast(`Ouvert dans l'espace ${spaceGet(id).name}`);
+}
+
+function spacesPublic() {
+  const s = spacesData();
+  const open = new Map();
+  for (const t of tabs.values()) if (!t.private) open.set(t.space || 'perso', (open.get(t.space || 'perso') || 0) + 1);
+  return {
+    list: s.list.map((x) => ({ ...x, tabs: open.get(x.id) || (s.saved[x.id]?.tabs.length ?? 0) })),
+    active: spaceOf(cur), auto: s.auto, icons: SPACE_ICONS, colors: SPACE_COLORS, max: SPACE_MAX,
+    hasTimetable: !!loadTimetable()?.courses?.length,
+  };
+}
+const cleanSpaceName = (v, old) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 30) || old;
+function spacesSet(arg) {
+  const s = spacesData();
+  if (Array.isArray(arg?.list)) {
+    const byId = new Map(s.list.map((x) => [x.id, x]));
+    const out = [];
+    for (const x of arg.list) {
+      const old = byId.get(x?.id);
+      if (!old || out.includes(old)) continue;
+      old.name = cleanSpaceName(x.name, old.name);
+      if (SPACE_ICONS.includes(x.icon)) old.icon = x.icon;
+      if (/^#[0-9a-f]{6}$/i.test(x.color)) old.color = x.color.toLowerCase();
+      out.push(old);
+    }
+    for (const x of s.list) if (!out.includes(x)) out.push(x);   // un espace oublié par la page n'est jamais perdu
+    out.sort((a, b) => (a.id === 'perso' ? -1 : b.id === 'perso' ? 1 : 0));
+    s.list = out;
+  }
+  if (arg?.auto) {
+    s.auto = {
+      on: !!arg.auto.on,
+      space: spaceGet(arg.auto.space) ? arg.auto.space : s.auto.space,
+      back: spaceGet(arg.auto.back) ? arg.auto.back : 'perso',
+    };
+    autoSpaceState = null;
+    setTimeout(spaceAutoTick, 300);
+  }
+  settings.save();
+  pushState();
+  return spacesPublic();
+}
+function spaceAdd(arg) {
+  const s = spacesData();
+  if (s.list.length >= SPACE_MAX) return null;
+  const used = new Set(s.list.map((x) => x.color));
+  const x = {
+    id: 'sp' + Date.now().toString(36),
+    name: cleanSpaceName(arg?.name, 'Nouvel espace'),
+    icon: SPACE_ICONS.includes(arg?.icon) ? arg.icon : 'star',
+    color: /^#[0-9a-f]{6}$/i.test(arg?.color) ? arg.color.toLowerCase() : SPACE_COLORS.find((c) => !used.has(c)) || SPACE_COLORS[0],
+  };
+  s.list.push(x);
+  settings.save();
+  pushState();
+  return x.id;
+}
+async function spaceDelete(id, ask = true) {
+  const sp = spaceGet(id);
+  if (!sp || id === 'perso') return false;
+  const { response } = !ask ? { response: 0 } : await dialog.showMessageBox(win, {
+    type: 'warning', buttons: ['Supprimer', 'Annuler'], defaultId: 1, cancelId: 1,
+    title: 'Supprimer un espace', message: `Supprimer l'espace « ${sp.name} » ?`,
+    detail: "Ses onglets seront fermés, et ses cookies, connexions et données de sites effacés. Les favoris et l'historique de Nexa sont conservés.",
+  });
+  if (response !== 0) return false;
+  for (const W of wins.filter((x) => !x.win.isDestroyed())) {
+    if (spaceOf(W) === id) switchSpace('perso', { W, quiet: true });
+    const p = W.parked.get(id);
+    if (p) { W.parked.delete(id); for (const tid of p.order) { const t = tabs.get(tid); if (t) dropTab(t); } }
+  }
+  const s = spacesData();
+  s.list = s.list.filter((x) => x.id !== id);
+  delete s.saved[id];
+  if (s.auto.space === id) s.auto.on = false;
+  if (s.auto.back === id) s.auto.back = 'perso';
+  if (s.last === id) s.last = 'perso';
+  s.trash = [...new Set([...(s.trash || []), id])];
+  settings.save();
+  const ses = spaceSessions.get(id) || session.fromPartition(spacePartition(id));
+  spaceSessions.delete(id);
+  await ses.clearStorageData().catch(() => {});
+  await ses.clearCache().catch(() => {});
+  toast(`Espace « ${sp.name} » supprimé`);
+  sfx('close');
+  pushState();
+  return true;
+}
+async function spaceClear(id) {
+  const sp = spaceGet(id);
+  if (!sp) return false;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning', buttons: ['Effacer', 'Annuler'], defaultId: 1, cancelId: 1,
+    title: 'Déconnecter un espace', message: `Effacer les cookies et les données de sites de « ${sp.name} » ?`,
+    detail: 'Tu seras déconnecté(e) de tous les sites dans cet espace seulement. Les autres espaces ne changent pas.',
+  });
+  if (response !== 0) return false;
+  const ses = spaceSession(id);
+  await ses.clearStorageData().catch(() => {});
+  await ses.clearCache().catch(() => {});
+  for (const t of tabs.values()) if (!t.private && (t.space || 'perso') === id && t.wc && !isInternal(t.url)) t.wc.reload();
+  toast(`Espace ${sp.name} : données effacées`);
+  return true;
+}
+function showSpaceMenu(arg) {
+  const sp = spaceGet(arg?.id) || spaceGet(spaceOf(cur));
+  const s = spacesData();
+  Menu.buildFromTemplate([
+    ...(sp && sp.id !== spaceOf(cur) ? [{ label: `Passer dans l'espace ${sp.name}`, click: () => switchSpace(sp.id) }] : []),
+    ...(sp ? [{ label: `Déconnecter « ${sp.name} » de tous les sites…`, click: () => spaceClear(sp.id) }] : []),
+    { type: 'separator' },
+    { label: 'Nouvel espace…', enabled: s.list.length < SPACE_MAX, click: () => openInternal(SPACES_URL + '?new=1') },
+    { label: 'Modifier les espaces…', click: () => openInternal(SPACES_URL) },
+  ]).popup({ window: win, ...(arg && Number.isFinite(arg.x) ? { x: Math.round(arg.x), y: Math.round(arg.y) } : {}) });
+}
+function openInternal(url) {
+  const base = url.split('?')[0];
+  const t = order.map((id) => tabs.get(id)).find((x) => x && (x.url || '').startsWith(base));
+  if (t) { if (t.url !== url) navigate(url, t); activateTab(t.id); return t; }
+  const a = activeTab();
+  if (a && isHome(a.url) && !a.private) { navigate(url, a); return a; }
+  return createTab(url);
+}
+
+// Bascule automatique pendant les cours (emploi du temps du Planning, semaines A/B comprises).
+// Seulement au début et à la fin des cours : entre-temps, le choix de l'utilisateur est respecté.
+let autoSpaceState = null;
+const nowForSpaces = () => (process.env.NEXA_SMOKE && process.env.NEXA_FAKE_NOW ? new Date(process.env.NEXA_FAKE_NOW) : new Date());
+function courseNow(date = nowForSpaces()) {
+  const tt = loadTimetable();
+  if (!tt?.courses?.length) return null;
+  const TT = require('./pages/timetable-utils');
+  const list = TT.coursesFor(tt, date, !!notes.data.prefs?.abSwap);
+  const m = date.getHours() * 60 + date.getMinutes();
+  const c = list.find((x) => TT.toMin(x.start) - 5 <= m && m < TT.toMin(x.end));
+  if (c) return { course: c, name: tt.subjects[c.subject]?.short || c.subject };
+  // courte pause entre deux cours (≤ 30 min) : on reste en cours
+  const before = list.some((x) => TT.toMin(x.end) <= m), next = list.find((x) => TT.toMin(x.start) > m);
+  if (before && next && TT.toMin(next.start) - m <= 30) return { course: next, name: tt.subjects[next.subject]?.short || next.subject, pause: true };
+  return null;
+}
+function spaceAutoTick() {
+  const a = spacesData().auto;
+  if (!a?.on || !spaceGet(a.space) || !cur || cur.win.isDestroyed()) { autoSpaceState = null; return; }
+  const c = courseNow();
+  const st = c ? 'in' : 'out';
+  if (st === autoSpaceState) return;
+  const first = autoSpaceState === null;
+  autoSpaceState = st;
+  if (st === 'in') {
+    if (spaceOf(cur) !== a.space) switchSpace(a.space, { reason: `${c.pause ? 'Bientôt' : 'Cours de'} ${c.name} : espace ${spaceGet(a.space).name}` });
+  } else if (!first && spaceGet(a.back) && spaceOf(cur) === a.space) {
+    switchSpace(a.back, { reason: `Fin des cours : retour à l'espace ${spaceGet(a.back).name}` });
+  }
+}
+
 // ─────────────────────────── Raccourcis clavier ───────────────────────────
 function handleShortcut(input, tab) {
   if (input.type !== 'keyDown') return false;
@@ -1378,6 +1679,7 @@ function showMainMenu(pos) {
     { label: 'Historique', accelerator: 'Ctrl+H', click: () => createTab('nexa://history/') },
     { label: 'Téléchargements', accelerator: 'Ctrl+J', click: () => showDownloadsMenu() },
     { label: 'Notes et planning', click: () => openNotes() },
+    { label: 'Espaces…', click: () => openInternal(SPACES_URL) },
     { label: 'Mots de passe', click: () => createTab('nexa://passwords/') },
     { label: 'Importer depuis un autre navigateur…', click: () => createTab(IMPORT_URL) },
     { label: 'Extensions', submenu: [
@@ -1433,10 +1735,13 @@ async function clearBrowsingData() {
   });
   if (response !== 0) return;
   history.data.length = 0; history.flush();
-  await mainSession.clearCache();
   const storages = ['cachestorage', 'serviceworkers', 'indexdb', 'localstorage', 'websql', 'shadercache'];
   if (!checkboxChecked) storages.push('cookies');
-  await mainSession.clearStorageData({ storages });
+  for (const sp of spacesData().list) {   // tous les espaces, même ceux pas encore ouverts
+    const ses = spaceSession(sp.id);
+    await ses.clearCache().catch(() => {});
+    await ses.clearStorageData({ storages }).catch(() => {});
+  }
   closedTabs.length = 0;
   for (const tab of tabs.values()) if (tab.wc && isInternal(tab.url)) tab.wc.reload();
 }
@@ -1542,9 +1847,11 @@ function sendState(W) {
       windows: wins.length,
       tabs: order.map((id) => {
         const t = tabs.get(id);
-        return { id, title: t.title, favicon: t.favicon, loading: t.loading, private: t.private, url: t.url, asleep: t.discarded, audible: !!t.audible, muted: !!t.wc?.isAudioMuted() };
+        return { id, title: t.title, favicon: t.favicon, loading: t.loading, private: t.private, pinned: !!t.pinned, url: t.url, asleep: t.discarded, audible: !!t.audible, muted: !!t.wc?.isAudioMuted() };
       }),
       activeId,
+      space: spaceOf(W),
+      spaces: spacesData().list,
       active: a ? {
         url: displayUrl(a),
         rawUrl: a.error ? '' : a.url,
@@ -1677,12 +1984,14 @@ function setupIpc() {
       case 'menu': return showMainMenu(arg);
       case 'downloads': return showDownloadsMenu(arg);
       case 'focus-content': return wc?.focus();
-      case 'preconnect': return preconnect(arg, tab?.private ? privateSession : mainSession);
+      case 'preconnect': return preconnect(arg, tab ? tabSession(tab) : mainSession);
       case 'light-toggle': return setLightForActive();
       case 'voice': return startAssistant();
       case 'notes': return openNotes(arg);
       case 'image-search': return pickImageAndSearch();
       case 'keys-menu': return showKeysMenu(arg);
+      case 'space': return switchSpace(String(arg));
+      case 'space-menu': return showSpaceMenu(arg);
       case 'image-search-clipboard': return searchClipboardImage();
       case 'image-search-data': { const b = toBuf(arg?.buf); if (b) searchImage(b, arg.type); return; }
       case 'address-menu': { const w = win; return addressMenuTemplate(arg || {}).then((t) => { if (!w.isDestroyed()) Menu.buildFromTemplate(t).popup({ window: w }); }); }
@@ -1698,7 +2007,7 @@ function setupIpc() {
         const { id, to } = arg || {};
         const from = order.indexOf(id);
         if (from < 0 || to < 0 || to >= order.length) return;
-        order.splice(from, 1); order.splice(to, 0, id); pushState();
+        order.splice(from, 1); order.splice(to, 0, id); sortPinned(); pushState();
         return;
       }
       case 'tab-menu': {
@@ -1707,12 +2016,17 @@ function setupIpc() {
         Menu.buildFromTemplate([
           { label: t.wc ? 'Actualiser' : 'Réveiller', click: () => (t.wc ? t.wc.reload() : activateTab(t.id)) },
           { label: 'Dupliquer', click: () => createTab(t.url, { private: t.private, afterActive: true }) },
+          { label: t.pinned ? "Détacher l'onglet" : "Épingler l'onglet", click: () => togglePin(t) },
+          ...(t.private || isInternal(t.url) || spacesData().list.length < 2 ? [] : [{
+            label: 'Ouvrir dans un autre espace',
+            submenu: spacesData().list.filter((x) => x.id !== spaceOf(cur)).map((x) => ({ label: x.name, click: () => openInSpace(t.url, x.id) })),
+          }]),
           { label: 'Déplacer dans une nouvelle fenêtre', enabled: order.length > 1, click: () => { const b = win.getBounds(); detachTab(t.id, { x: b.x + 90, y: b.y + 60, dx: 0 }); } },
           { label: 'Mettre en veille', enabled: !!t.wc && !isShown(t), click: () => discardTab(t) },
           { label: t.wc?.isAudioMuted() ? 'Réactiver le son' : 'Couper le son', enabled: !!t.wc, click: () => toggleMute(t) },
           { type: 'separator' },
           { label: 'Fermer', click: () => closeTab(t.id) },
-          { label: 'Fermer les autres onglets', click: () => { for (const id of [...order]) if (id !== t.id) closeTab(id); } },
+          { label: 'Fermer les autres onglets', click: () => { for (const id of [...order]) if (id !== t.id && !tabs.get(id)?.pinned) closeTab(id); } },
         ]).popup({ window: win });
       }
     }
@@ -1755,6 +2069,12 @@ function setupIpc() {
         settings.data.wallpaper = w; settings.save();
         return true;
       }
+      case 'spaces-get': return spacesPublic();
+      case 'spaces-set': return spacesSet(arg);
+      case 'space-add': return spaceAdd(arg);
+      case 'space-delete': return spaceDelete(String(arg));
+      case 'space-clear': return spaceClear(String(arg));
+      case 'space-switch': return switchSpace(String(arg));
       case 'import-detect': return isPrivate ? [] : importer.detect({ days: 90 });
       case 'import-preview': {   // sites les plus visités et extensions, pour l'écran de choix
         if (isPrivate || !arg?.source) return null;
@@ -1906,7 +2226,8 @@ function createWindow(opts = {}) {
       relaunchCommand: `"${process.execPath}"`, relaunchDisplayName: 'Nexa',
     });
   }
-  const W = { win: bw, order: [], activeId: null, findOpen: false, htmlFullscreen: false };
+  const want = opts.space || opts.adopt?.space || (first ? spacesData().last : spaceOf(cur));
+  const W = { win: bw, order: [], activeId: null, findOpen: false, htmlFullscreen: false, space: spaceGet(want) ? want : 'perso', parked: new Map() };
   if (process.env.NEXA_SMOKE) console.log('WIN created', wins.length + 1);
   wins.push(W);
   useCtx(W);
@@ -1964,13 +2285,9 @@ function createWindow(opts = {}) {
     // Laisse le bloqueur se charger (depuis le cache : quelques ms) avant d'ouvrir les pages
     await Promise.race([blockerReady, new Promise((r) => setTimeout(r, 1500))]);
     inCtx(W, () => {
-      const restore = (settings.data.lastSession || [])
-        .map((x) => (typeof x === 'string' ? { url: x } : x))
-        .filter((x) => x && typeof x.url === 'string');
       const startUrls = [...defBrowser.targetsFromArgv(process.argv.slice(app.isPackaged ? 1 : 2)), ...pendingOpen.splice(0)];
-      const lastIdx = Math.min(settings.data.lastActiveIndex ?? restore.length - 1, restore.length - 1);
-      // Restauration paresseuse : seul l'onglet actif est réellement chargé
-      restore.forEach((x, i) => createTab(x.url, { lazy: i !== lastIdx, background: i !== lastIdx, title: x.title, favicon: x.favicon, silent: true }));
+      // Restauration paresseuse des onglets de l'espace actif : seul l'onglet actif est réellement chargé
+      restoreSpaceTabs(W.space);
       startUrls.forEach((u) => createTab(u, { silent: true }));
       if (!order.length) createTab(HOME_URL, { silent: true });
       if (freshProfile) maybeOfferImport();
@@ -1987,17 +2304,20 @@ function createWindow(opts = {}) {
     if (last) {
       settings.data.maximized = bw.isMaximized();
       if (!bw.isMaximized() && !bw.isFullScreen()) settings.data.bounds = bw.getBounds();
-      const kept = W.order.map((id) => tabs.get(id)).filter((t) => t && !t.private && t.url && !isHome(t.url));
-      settings.data.lastSession = kept.map((t) => ({ url: t.url, title: t.title, favicon: t.favicon }));
-      settings.data.lastActiveIndex = Math.max(0, kept.indexOf(tabs.get(W.activeId)));
+      saveWindowSpaces(W);
+      spacesData().last = spaceOf(W);
       settings.flush(); history.flush(); bookmarks.flush(); wikiCache.flush(); notes.flush();
       voiceStop(true);
       stopPiper();
       ai.stopAll();
       return;
     }
-    // une fenêtre parmi d'autres : on ferme seulement ses onglets
+    // une fenêtre parmi d'autres : on ferme seulement ses onglets (ceux des espaces rangés compris)
+    saveWindowSpaces(W);
+    settings.save();
     if (cur === W) { if (paletteOpen) closePalette(); if (assistantView) hideAssistant(); }
+    for (const p of W.parked.values()) for (const id of p.order) { const t = tabs.get(id); if (t) dropTab(t); }
+    W.parked.clear();
     for (const id of [...W.order]) {
       const t = tabs.get(id); if (!t) continue;
       if (!t.private && t.url) closedTabs.push(t.url);
@@ -2024,12 +2344,28 @@ function adoptTab(tab, W) {
   inCtx(W, () => {
     tab.W = W;
     order.push(tab.id);
+    sortPinned();
     if (tab.view) {
       win.contentView.addChildView(tab.view);
-      try { if (!tab.private) { extForget(tab.wc); extensions?.addTab(tab.wc, win); } } catch {}
+      try { if (extOk(tab)) { extForget(tab.wc); extensions?.addTab(tab.wc, win); } } catch {}
     }
     activateTab(tab.id);
   });
+}
+
+// Onglet rejoignant une autre fenêtre (contexte = sa fenêtre d'origine). Si cette fenêtre est
+// dans un autre espace, elle passe dans celui de l'onglet (ses cookies ne peuvent pas changer).
+function joinWindow(tab, target) {
+  const src = win, id = tab.id;
+  if (findOpen && activeId === id) closeFind();
+  const i = order.indexOf(id);
+  order.splice(i, 1);
+  if (tab.view) try { src.contentView.removeChildView(tab.view); } catch {}
+  if (!order.length) setImmediate(() => { if (!src.isDestroyed()) src.close(); });
+  else if (activeId === id) activateTab(order[Math.min(i, order.length - 1)]); else pushState();
+  if (spaceOf(target) !== (tab.space || 'perso')) switchSpace(tab.space || 'perso', { W: target, quiet: true, empty: true });
+  adoptTab(tab, target);
+  useCtx(target); target.win.focus(); sfx('tick');
 }
 
 // Onglet glissé hors de la barre : il part dans sa propre fenêtre, là où on l'a lâché
@@ -2053,17 +2389,11 @@ function detachTab(id, pos = {}) {
     src.setBounds({ x: nx, y: ny, width, height });
     return;
   }
+  if (target) return joinWindow(tab, target);   // lâché sur la barre d'une autre fenêtre Nexa : il la rejoint
   if (findOpen && activeId === id) closeFind();
   const i = order.indexOf(id);
   order.splice(i, 1);
   if (tab.view) try { src.contentView.removeChildView(tab.view); } catch {}
-  if (target) {   // lâché sur la barre d'une autre fenêtre Nexa : il la rejoint
-    if (!order.length) setImmediate(() => { if (!src.isDestroyed()) src.close(); });
-    else if (activeId === id) activateTab(order[Math.min(i, order.length - 1)]); else pushState();
-    adoptTab(tab, target);
-    useCtx(target); target.win.focus(); sfx('tick');
-    return;
-  }
   if (activeId === id) activateTab(order[Math.min(i, order.length - 1)]);
   else pushState();
   const otherScreen = screen.getDisplayMatching(src.getBounds()).id !== screen.getDisplayNearestPoint({ x, y }).id;
@@ -2639,6 +2969,9 @@ function voiceContext() {
     setScheme: (m) => setSchemeForActive(m),
     openNotes: (v) => openNotes(v),
     addNote: (t) => addDayNote(t),
+    spaces: spacesData().list.map((x) => ({ id: x.id, name: x.name })),
+    space: spaceOf(cur),
+    switchSpace: (id) => switchSpace(id, { quiet: true }),
     wiki: (q) => wikiAnswer(q),
     // résumé sans IA : description de la page + premières phrases de l'article
     summarize: async () => {
@@ -2785,13 +3118,27 @@ function paletteData() {
     tabs: order.map((id) => tabs.get(id)).map((t) => ({ id: t.id, title: t.title, url: t.url, favicon: t.favicon, active: t.id === activeId })),
     bookmarks: bookmarks.data.map((b) => ({ url: b.url, title: b.title, favicon: b.favicon })),
     history: activeTab()?.private ? [] : [...hist.values()],
-    actions: PALETTE_ACTIONS,
+    actions: [...spaceActions(), ...PALETTE_ACTIONS],
     sounds: soundCfg(),
   };
 }
+function spaceActions() {
+  const now = spaceOf(cur);
+  const words = (n) => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+  return [
+    ...spacesData().list.map((x) => ({
+      id: 'space:' + x.id, title: `Espace : ${x.name}`, icon: 'spaces', key: x.id === now ? 'actif' : '',
+      sub: x.id === now ? 'Espace actuel' : 'Ses propres onglets, cookies et connexions',
+      words: ['espace', 'espaces', 'workspace', 'mode', 'profil', 'session', ...words(x.name)],
+    })),
+    { id: 'spaces', title: 'Gérer les espaces', icon: 'spaces', words: ['espace', 'espaces', 'workspace', 'profil', 'session', 'nouvel espace', 'couleur'] },
+  ];
+}
 function runAction(id) {
   const tab = activeTab();
+  if (typeof id === 'string' && id.startsWith('space:')) return switchSpace(id.slice(6));
   switch (id) {
+    case 'spaces': return openInternal(SPACES_URL);
     case 'new-tab': return createTab();
     case 'private-tab': return createTab(HOME_URL, { private: true });
     case 'reopen': { const u = closedTabs.pop(); if (u) createTab(u); return; }
@@ -3532,9 +3879,10 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.on('updated', () => { if (settings.data.uiTheme === 'system') applyUiTheme(); });
     mainSession = session.fromPartition('persist:nexa');
     privateSession = session.fromPartition('nexa-private'); // en mémoire uniquement
+    purgeSpaceTrash();
     vpn = vpnMod.create({
       dataDir: app.getPath('userData'),
-      sessions: () => [mainSession, privateSession],
+      sessions: () => allSessions(),
       onState: (st) => {
         for (const t of tabs.values()) try { t.wc?.setWebRTCIPHandlingPolicy(st.mode !== 'off' ? 'disable_non_proxied_udp' : 'default_public_interface_only'); } catch {}
         if (process.env.NEXA_SMOKE) console.log('VPN', JSON.stringify(st));
@@ -3558,6 +3906,7 @@ if (!app.requestSingleInstanceLock()) {
     setTimeout(tidyStorage, 90 * 1000); setInterval(tidyStorage, 6 * 3600 * 1000);
     if (settings.data.vpn?.mode && settings.data.vpn.mode !== 'off') setTimeout(() => vpn.start(settings.data.vpn.mode, { config: settings.data.vpn.config }), 300);
     loadTimetable();
+    setTimeout(spaceAutoTick, 4000); setInterval(spaceAutoTick, 30 * 1000);
 
     // Mode test : NEXA_SMOKE=<dossier> capture l'interface puis quitte
     if (process.env.NEXA_SMOKE) runSmoke(process.env.NEXA_SMOKE);
@@ -3592,7 +3941,7 @@ function runSmoke(dir) {
       else if (s.startsWith('palette')) { if (paletteOpen) closePalette(); openPalette(s.slice(8)); }
       else if (s.startsWith('size:')) { const [w, h] = s.slice(5).split('x').map(Number); win.unmaximize(); win.setContentSize(w, h); await new Promise((r) => setTimeout(r, 400)); }
       else if (s === 'detach') { const b = win.getBounds(); try { detachTab(activeId, { x: b.x + 400, y: b.y + 300, dx: 30 }); } catch (e) { console.log('DETACH ERR', e.stack); } await new Promise((r) => setTimeout(r, 1500)); }
-      else if (s === 'merge') { const b = wins[0].win.getContentBounds(); detachTab(activeId, { x: b.x + 300, y: b.y + 20, dx: 30 }); await new Promise((r) => setTimeout(r, 800)); }
+      else if (s === 'merge') { const b = wins[0].win.getContentBounds(); console.log('MERGE', wins.indexOf(cur), activeId, tabs.get(activeId)?.W === cur, JSON.stringify(b), wins.map((W) => W.win.isMinimized())); detachTab(activeId, { x: b.x + 300, y: b.y + 20, dx: 30 }); await new Promise((r) => setTimeout(r, 800)); }
       else if (s === 'ghupdate') await checkGithubUpdate({ force: true });
       else if (s.startsWith('lens:')) { console.log('LENS fichier', await searchImageFile(s.slice(5))); }
       else if (s.startsWith('hover:')) { const [x, y] = s.slice(6).split(',').map(Number); activeTab()?.wc?.sendInputEvent({ type: 'mouseMove', x, y }); }
@@ -3621,6 +3970,12 @@ function runSmoke(dir) {
       }
       else if (s === 'wins') { saveCtx(); console.log('WINS', wins.indexOf(cur), JSON.stringify(wins.map((W) => ({ active: tabs.get(W.activeId)?.url, tabs: W.order.map((id) => tabs.get(id)?.url), visible: W.win.isVisible(), views: W.win.contentView.children.length })))); }
       else if (s.startsWith('focus:')) useCtx(wins[Number(s.slice(6))]);
+      else if (s === 'pin') togglePin(activeTab());
+      else if (s.startsWith('join:')) joinWindow(activeTab(), wins[Number(s.slice(5))]);
+      else if (s === 'restoreall') { for (const W of wins) { W.win.restore(); W.win.showInactive(); } await new Promise((r) => setTimeout(r, 800)); }
+      else if (s.startsWith('spacedel:')) console.log('SPACEDEL', await spaceDelete(s.slice(9), false));
+      else if (s.startsWith('autotick')) { autoSpaceState = s.endsWith(':in') ? 'in' : null; spaceAutoTick(); console.log('AUTOTICK', spaceOf(cur), JSON.stringify(courseNow())); }
+      else if (s === 'spacestate') { saveCtx(); console.log('SPACES', JSON.stringify(wins.map((W) => ({ space: W.space, tabs: W.order.map((id) => { const t = tabs.get(id); return (t.pinned ? '📌' : '') + (t.url || '').replace(/^https?:\/\//, '') + '@' + (t.private ? 'priv' : t.space); }), parked: [...W.parked].map(([k, p]) => k + ':' + p.order.length) }))), 'sessions', spaceSessions.size, 'saved', JSON.stringify(Object.fromEntries(Object.entries(spacesData().saved).map(([k, v]) => [k, v.tabs.length])))); }
       else if (s.startsWith('closewin:')) { wins[Number(s.slice(9))]?.win.close(); await new Promise((r) => setTimeout(r, 800)); }
       else if (s.startsWith('ajs:')) await assistantView?.webContents.executeJavaScript(s.slice(4)).then((r) => console.log('AJS', JSON.stringify(r))).catch((e) => console.log('AJS ERR', e.message));
       else if (s.startsWith('pjs:')) await paletteView?.webContents.executeJavaScript(s.slice(4)).then((r) => console.log('PJS', JSON.stringify(r))).catch((e) => console.log('PJS ERR', e.message));
