@@ -24,9 +24,10 @@ const PIPER = 'https://github.com/rhasspy/piper/releases/download/2023.11.14-2/'
 const PIPER_FILE = osName === 'mac' ? (arch === 'arm64' ? 'piper_macos_aarch64.tar.gz' : 'piper_macos_x64.tar.gz') : (arch === 'arm64' ? 'piper_linux_aarch64.tar.gz' : 'piper_linux_x86_64.tar.gz');
 const TOR_KEY = osName === 'mac' ? (arch === 'arm64' ? 'macos-aarch64' : 'macos-x86_64') : (arch === 'arm64' ? 'linux-aarch64' : 'linux-x86_64');
 
-const headers = { 'user-agent': 'nexa-build', ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) };
+// le jeton GitHub ne part que vers GitHub (un autre serveur, comme celui des modèles de Mozilla, refuse la requête : 401)
+const headersFor = (url) => ({ 'user-agent': 'nexa-build', ...(process.env.GITHUB_TOKEN && /^https:\/\/(api\.)?github\.com\//.test(url) ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) });
 async function get(url, file) {
-  const r = await fetch(url, { headers, redirect: 'follow' });
+  const r = await fetch(url, { headers: headersFor(url), redirect: 'follow' });
   if (!r.ok) throw new Error(`${url} : HTTP ${r.status}`);
   if (!file) return r;
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
