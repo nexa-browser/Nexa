@@ -158,6 +158,12 @@
       <label class="c-row toggle"><span>Bloquer les sites dangereux <small class="c-hint">virus et hameçonnage, vérifié sur ton PC</small></span><input id="p-safe" type="checkbox"><i></i></label>
       <label class="c-row toggle"><span>DNS chiffré <small class="c-hint">ton Wi-Fi ne voit plus les sites visités (Quad9)</small></span><input id="p-dns" type="checkbox"><i></i></label>
       <div class="c-msg" id="sec-msg"></div>
+      <div class="c-label">Traduction</div>
+      <div class="seg" id="tr-engine"></div>
+      <form id="tr-form" class="city tr-form"><input id="tr-url" class="field" placeholder="Adresse d'un serveur LibreTranslate (https://…)" spellcheck="false" autocomplete="off"><input id="tr-key" class="field" type="password" placeholder="Clé API (facultative)" autocomplete="off"><button class="btn-main">OK</button></form>
+      <label class="c-row toggle"><span>Proposer la traduction d'une sélection <small class="c-hint">pastille « Traduire » sur un texte en langue étrangère</small></span><input id="p-trsel" type="checkbox"><i></i></label>
+      <div class="c-row"><span id="tr-cache">…</span><button id="tr-clear" class="btn-ghost small">Vider</button></div>
+      <div class="c-msg" id="tr-msg"></div>
       <div class="c-label">Stockage</div>
       <div class="c-row"><span id="disk-val">…</span><button id="disk-clean" class="btn-ghost small">Vider le cache</button></div>
       <div class="c-msg" id="disk-msg">Le cache garde des morceaux de sites pour les ouvrir plus vite. Il est plafonné et nettoyé tout seul ; le vider ne te déconnecte de rien.</div>

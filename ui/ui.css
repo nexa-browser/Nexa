@@ -352,3 +352,9 @@ body.tab-splitting #tear-hint { opacity: 0 !important; }
 .secure.route-tor::after { background: #9f8fd6; }
 .secure.route-warp::after { background: #e0a35a; }
 .secure.route-direct::after { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-2), 0 0 0 2px var(--bg-2); }
+
+/* ───────── Traduction : icône de la barre d'adresse ───────── */
+#translate.on { color: var(--text); background: var(--bg-3); }
+#translate.busy svg { animation: tr-pulse 1s ease-in-out infinite; }
+@keyframes tr-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #translate.busy svg { animation: none; } }

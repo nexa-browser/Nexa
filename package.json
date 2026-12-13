@@ -1,6 +1,6 @@
 {
   "name": "nexa",
-  "version": "3.16.0",
+  "version": "3.17.0",
   "description": "Nexa — navigateur web personnel",
   "main": "bootstrap.js",
   "scripts": {
@@ -50,6 +50,10 @@
       "importer.js",
       "page-actions.js",
       "cookie-reject.js",
+      "translate.js",
+      "translate-page.js",
+      "translate-local.js",
+      "translate-local-worker.js",
       "preload-actions.js",
       "preload-store.js",
       "voice.ps1",
@@ -89,6 +93,10 @@
         {
           "from": "vendor/vpn",
           "to": "vpn"
+        },
+        {
+          "from": "vendor/translate",
+          "to": "translate"
         }
       ]
     },
@@ -104,6 +112,7 @@
       "guid": "04bc387a-66e6-5663-8604-46539c383dc4"
     },
     "asarUnpack": [
+      "translate-local-worker.js",
       "voice.ps1",
       "system.ps1"
     ],
@@ -136,6 +145,10 @@
         {
           "from": "vendor-mac/vpn",
           "to": "vpn"
+        },
+        {
+          "from": "vendor/translate",
+          "to": "translate"
         }
       ],
       "extendInfo": {
@@ -218,6 +231,10 @@
         {
           "from": "vendor-linux/vpn",
           "to": "vpn"
+        },
+        {
+          "from": "vendor/translate",
+          "to": "translate"
         }
       ]
     }

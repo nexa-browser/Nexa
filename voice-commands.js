@@ -204,7 +204,7 @@ async function handle(text, ctx) {
     return weatherReply(raw.replace(/^(a|à|pour|sur)\s+/i, ''), 0, ctx);
   }
 
-  if (/^(stop|arrete|tais toi|silence|annule|laisse tomber)\b/.test(t) && !/(minuteur|timer|rappel|alarme|chrono|video|mode lecture|lecteur)/.test(t)) return { reply: '', silent: true };
+  if (/^(stop|arrete|tais toi|silence|annule|laisse tomber)\b/.test(t) && !/(minuteur|timer|rappel|alarme|chrono|video|mode lecture|lecteur|traduction)/.test(t)) return { reply: '', silent: true };
   if (/^(bonjour|salut|coucou|hello|hey|yo)\b/.test(t) && t.split(' ').length <= 3) return { reply: `Salut${name ? ' ' + name : ''} ! Qu'est-ce que je peux faire pour toi ?`, followUp: true };
   if (/^merci/.test(t) && t.split(' ').length <= 4) return { reply: `Avec plaisir${comma}.` };
   if (/(qui es tu|tu es qui|comment tu t'appelles)/.test(t)) return { reply: "Je suis Nexa, ton navigateur. Je peux ouvrir des sites, chercher, lire ton emploi du temps ou prendre des notes." };
@@ -464,6 +464,25 @@ const frNum = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
 async function pageCommand(t, raw, ctx) {
   if (!ctx.page) return null;
   let m;
+
+  // 0. Traduction (page entière, retour à l'original, sélection)
+  const trSel = /^(?:traduis|traduire|tu peux traduire|peux tu traduire)(?: moi)? (?:ma |la |cette |le |ce )?(?:selection|texte selectionne|passage selectionne|phrase selectionnee|mot selectionne|ce que j ?'? ?ai selectionne)$/.test(t);
+  const trOff = /^(?:(?:remets|retourne a|reviens a|reviens sur|affiche|montre|repasse en|remets la page en|remets en) (?:moi )?(?:la |l ?'? ?)?(?:page |version |texte )?(?:originale?|d ?'? ?origine|vo)|(?:annule|arrete|enleve|retire|desactive|coupe) (?:la )?traduction|ne traduis plus)(?: de la page| de cette page)?$/.test(t);
+  const trOn = !trOff && !trSel && (/^(?:traduis|traduire|tu peux traduire|peux tu traduire)(?: moi)?(?: toute)? (?:la |cette |ma )?page(?: en francais| entiere)?$/.test(t)
+    || /^(?:traduis|traduire|mets|passe)(?: moi)?(?: la page| cette page| tout| ca| le site| ce site)? en francais$/.test(t)
+    || /^traduction(?: de la page)?$/.test(t));
+  if (trOn || trOff || trSel) {
+    const r = await ctx.page('translate', { mode: trSel ? 'selection' : trOff ? 'off' : 'on' });
+    if (r?.noPage) return { reply: NO_PAGE };
+    if (trSel) return { reply: 'Je traduis ta sélection.' };
+    if (trOff) return { reply: r?.was ? 'Voici la page originale.' : "La page n'est pas traduite." };
+    if (r?.noEngine && r.reason === 'no-pair') return { reply: "Je ne sais pas encore traduire cette langue sans Internet. Indique un serveur LibreTranslate dans l'accueil, Personnaliser, puis Système." };
+    if (r?.noEngine) return { reply: "Il faut d'abord choisir un moteur de traduction : dans l'accueil, Personnaliser, puis Système." };
+    if (r?.same) return { reply: 'Cette page est déjà en français.' };
+    if (r?.already) return { reply: 'La page est déjà traduite.' };
+    if (r?.ok) return { reply: r.from && r.from !== 'auto' ? `Page traduite ${r.fromName}.` : 'Page traduite en français.' };
+    return { reply: "Je n'arrive pas à traduire cette page." };
+  }
 
   // 1. Mode lecture
   const readerOff = !/(video|mini)/.test(t) && /((quitte|ferme|sors du|sortir du|enleve|desactive|arrete|coupe|retire) (le |la )?(mode |vue )?(lecture|lecteur)\b|^page normale$|^remets la page( normale| comme avant)?$)/.test(t);

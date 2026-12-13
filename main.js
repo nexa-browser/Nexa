@@ -6,6 +6,8 @@ const {
 } = require('electron');
 const crypto = require('crypto');
 const cookieRej = require('./cookie-reject');
+const translateMod = require('./translate');
+const trPage = require('./translate-page');
 const plat = require('./platform');
 const defBrowser = require('./default-browser');
 const path = require('path');
@@ -568,7 +570,7 @@ function wireTab(tab) {
   });
   wc.on('dom-ready', () => { if (siteScheme(tab.url)) setTimeout(() => checkInvert(tab), 700); runCookieReject(tab); });
   wc.on('did-frame-finish-load', (_e, isMain, pid, rid) => { if (!isMain) cookieFrame(tab, pid, rid); });
-  wc.on('did-finish-load', () => { if (siteScheme(tab.url)) setTimeout(() => checkInvert(tab), 900); });
+  wc.on('did-finish-load', () => { if (siteScheme(tab.url)) setTimeout(() => checkInvert(tab), 900); detectPageLang(tab); });
 
   wc.on('page-title-updated', (_e, title) => { tab.title = title; updateHistoryMeta(tab); pushState(); });
   wc.on('page-favicon-updated', (_e, favicons) => { tab.favicon = favicons?.[0] || null; updateHistoryMeta(tab); pushState(); });
@@ -580,6 +582,7 @@ function wireTab(tab) {
     if (d.isMainFrame && !d.isSameDocument) {
       tab.blocked = 0; tab.trackers = 0; tab.popups = 0; tab.invertKey = null; tab.navUrl = d.url; applyColorScheme(tab, d.url);
       tab.cookieDoc = false;
+      tab.lang = ''; if (tab.tr) { if (process.env.NEXA_TR_DEBUG) console.log('TR nav', d.url, d.isRendererInitiated); stopTranslate(tab, { restore: false }); }
       siteRoute(tab, d.url);   // VPN par site : démarre le tunnel voulu, protège WebRTC
     }
   });
@@ -797,7 +800,7 @@ function activateTab(id) {
   const tab = tabs.get(id);
   if (!tab) return;
   if (orphan(tab)) return dropOrphan(tab);
-  if (tab.W && tab.W !== cur && !tab.W.win.isDestroyed()) { useCtx(tab.W); if (win.isMinimized()) win.restore(); win.focus(); }
+  if (tab.W && tab.W !== cur && !tab.W.win.isDestroyed()) { useCtx(tab.W); if (win.isMinimized()) win.restore(); if (!process.env.NEXA_SMOKE) win.focus(); }
   if (findOpen && id !== activeId) closeFind();
   const prev = activeTab();
   if (prev) prev.lastActive = Date.now();
@@ -1924,6 +1927,7 @@ function showContextMenu(tab, p) {
     t.push(
       { label: 'Copier', role: 'copy' },
       { label: `Rechercher « ${short} » avec Brave`, click: () => createTab(SEARCH_URL + encodeURIComponent(q), { afterActive: true, private: tab.private }) },
+      ...(isWeb(tab.url) ? [{ label: `Traduire « ${short} »`, click: () => tab.wc.send('nexa-tr', { type: 'selection', text: q }) }] : []),
     );
     sep();
   }
@@ -1935,6 +1939,8 @@ function showContextMenu(tab, p) {
       { label: 'Actualiser', click: () => wc.reload() },
       { type: 'separator' },
       { label: isBookmarked(tab.url) ? 'Retirer des favoris' : 'Ajouter aux favoris', click: () => toggleBookmark(tab) },
+      ...(isWeb(tab.url) ? [tab.tr ? { label: 'Afficher la page originale', click: () => stopTranslate(tab) }
+        : { label: tab.lang && tab.lang !== 'fr' ? `Traduire en français (page en ${translateMod.langName(tab.lang)})` : 'Traduire la page en français', click: () => translatePage(tab) }] : []),
     );
     sep();
   }
@@ -2155,6 +2161,9 @@ function sendState(W) {
         canLight: !!a.wc && isWeb(a.url),
         route: isWeb(a.url) && !a.private ? siteRule(a.url) : null,
         cookies: a.cookieDoc ? 1 : 0,
+        lang: isWeb(a.url) && a.lang && a.lang !== (settings.data.translate?.target || 'fr') ? a.lang : '',
+        langName: a.lang ? translateMod.langName(a.lang) : '',
+        tr: a.tr ? (a.tr.busy && !a.tr.count ? 'busy' : 'on') : '',
       } : null,
       adblock: !!settings.data.adblock && !!blocker,
       vpn: vpn ? vpn.state() : { mode: 'off', status: 'off' },
@@ -2270,6 +2279,7 @@ function setupIpc() {
       case 'home': return navigate(HOME_URL);
       case 'bookmark': return toggleBookmark();
       case 'adblock': return setAdblock(!settings.data.adblock);
+      case 'translate': { const t = activeTab(); if (t) translateAction(t, 'toggle'); return; }
     case 'vpn-warp': return setVpn('warp');
     case 'vpn-tor': return setVpn('tor');
     case 'vpn-off': return setVpn('off');
@@ -2437,6 +2447,9 @@ function setupIpc() {
       }
       case 'sounds': return soundCfg();
       case 'prefs-get': return isPrivate ? null : prefsGet();
+      case 'translate-get': return isPrivate ? null : translateCfg();
+      case 'translate-set': return isPrivate ? null : translateSet(arg);
+      case 'translate-clear': return isPrivate ? null : { cleared: translator?.clear() || 0, ...translateCfg() };
       case 'default-browser-get': return isPrivate ? null : { isDefault: await defBrowser.isDefault(), os: process.platform, packaged: app.isPackaged };
       case 'default-browser-set': return isPrivate ? null : defBrowser.makeDefault(settings);
       // Proposer (une fois par lancement, au plus) de faire de Nexa le navigateur par défaut
@@ -2509,9 +2522,22 @@ function setupIpc() {
 }
 
 // ─────────────────────────── Fenêtre ───────────────────────────
+// Tests (NEXA_SMOKE) : les fenêtres s'ouvrent sur un écran secondaire, sans prendre le focus,
+// pour ne pas déranger l'utilisateur (NEXA_SMOKE_DISPLAY=<n> choisit l'écran, 1 = principal)
+function smokeBounds() {
+  const all = screen.getAllDisplays();
+  const prim = screen.getPrimaryDisplay();
+  const n = Number(process.env.NEXA_SMOKE_DISPLAY || 0);
+  const d = n ? (n === 1 ? prim : all.filter((x) => x.id !== prim.id)[n - 2]) : all.find((x) => x.id !== prim.id);
+  if (!d) return null;
+  const a = d.workArea;
+  const width = Math.min(1360, a.width - 40), height = Math.min(860, a.height - 40);
+  return { x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height };
+}
+
 function createWindow(opts = {}) {
   const first = !wins.length;
-  const b = opts.bounds || settings.data.bounds || {};
+  const b = opts.bounds || (process.env.NEXA_SMOKE && first && smokeBounds()) || settings.data.bounds || {};
   // taille adaptée à l'écran (portables 13–15", petits écrans, mise à l'échelle Windows 125–175 %)
   const area = screen.getDisplayMatching({ x: b.x ?? 0, y: b.y ?? 0, width: b.width || 1, height: b.height || 1 }).workArea;
   const width = Math.min(b.width || Math.round(Math.min(1360, area.width * 0.9)), area.width);
@@ -2538,17 +2564,19 @@ function createWindow(opts = {}) {
   }
   const want = opts.space || opts.adopt?.space || (first ? spacesData().last : spaceOf(cur));
   const W = { win: bw, order: [], activeId: null, findOpen: false, htmlFullscreen: false, split: null, space: spaceGet(want) ? want : 'perso', parked: new Map() };
+  // tests : la fenêtre ne peut pas prendre le focus (sinon un chargement de page la ferait passer devant)
+  if (process.env.NEXA_SMOKE && !process.env.NEXA_SMOKE_FOCUS) bw.setFocusable(false);
   if (process.env.NEXA_SMOKE) console.log('WIN created', wins.length + 1);
   wins.push(W);
   useCtx(W);
-  if (first && settings.data.maximized) bw.maximize();
+  if (first && settings.data.maximized && !process.env.NEXA_SMOKE) bw.maximize();
   bw.loadFile(path.join(__dirname, 'ui', 'index.html'));
   if (first) {
     showIntro();
     // avec l'introduction, la fenêtre s'affiche quand l'animation est prête (pas de flash)
-    bw.once('ready-to-show', () => Promise.race([introReady || Promise.resolve(), new Promise((r) => setTimeout(r, 900))]).then(() => { if (!bw.isDestroyed()) bw.show(); announceUpdate(); }));
+    bw.once('ready-to-show', () => Promise.race([introReady || Promise.resolve(), new Promise((r) => setTimeout(r, 900))]).then(() => { if (!bw.isDestroyed()) { if (process.env.NEXA_SMOKE) bw.showInactive(); else bw.show(); } announceUpdate(); }));
   } else {
-    bw.once('ready-to-show', () => { if (!bw.isDestroyed()) { bw.show(); bw.focus(); } });
+    bw.once('ready-to-show', () => { if (bw.isDestroyed()) return; if (process.env.NEXA_SMOKE) bw.showInactive(); else { bw.show(); bw.focus(); } });
   }
 
   bw.on('focus', () => useCtx(W));
@@ -2675,7 +2703,7 @@ function joinWindow(tab, target) {
   else if (activeId === id) activateTab(order[Math.min(i, order.length - 1)]); else pushState();
   if (spaceOf(target) !== (tab.space || 'perso')) switchSpace(tab.space || 'perso', { W: target, quiet: true, empty: true });
   adoptTab(tab, target);
-  useCtx(target); target.win.focus(); sfx('tick');
+  useCtx(target); if (!process.env.NEXA_SMOKE) target.win.focus(); sfx('tick');
 }
 
 // Onglet glissé hors de la barre : il part dans sa propre fenêtre, là où on l'a lâché
@@ -3394,6 +3422,8 @@ const PALETTE_ACTIONS = [
   { id: 'split-planning', title: 'Planning à droite', icon: 'cal', sub: 'Écran scindé avec le Planning Nexa', words: ['split', 'agenda', 'emploi du temps', 'calendrier'] },
   { id: 'split-reset', title: 'Écran scindé : remettre 50 / 50', icon: 'split', words: ['split', 'moitie', 'egal'] },
   { id: 'peek-middle', title: 'Clic molette : aperçu rapide', icon: 'peek', sub: 'Maj+clic ouvre toujours un aperçu ; ceci ajoute le clic molette', words: ['peek', 'apercu', 'molette', 'previsualiser'] },
+  { id: 'translate', title: 'Traduire la page en français', icon: 'tr', sub: 'Ou revenir à la version originale', words: ['traduire', 'traduction', 'translate', 'anglais', 'langue', 'francais', 'original'] },
+  { id: 'translate-sel', title: 'Traduire la sélection', icon: 'tr', sub: 'Le texte sélectionné, dans une bulle', words: ['traduire', 'traduction', 'selection', 'mot', 'phrase'] },
   { id: 'reader', title: 'Mode lecture', icon: 'read', sub: 'Juste le texte de l’article, sans distractions', words: ['lecture', 'lecteur', 'nettoyer', 'reader', 'zen', 'article'] },
   { id: 'page-prices', title: 'Prix de la page', icon: 'search', sub: 'Tous les prix détectés, du moins cher au plus cher', words: ['prix', 'tarif', 'comparer', 'boutique', 'achat'] },
   { id: 'page-links', title: 'Liens de la page', icon: 'globe', words: ['liens', 'links', 'url'] },
@@ -3519,6 +3549,8 @@ function runAction(id) {
     case 'assistant': return startAssistant();
     case 'shot': return screenshotTab();
     case 'pip': return pictureInPicture();
+    case 'translate': return pageAction('translate', { mode: 'toggle' }).then((r) => { if (r?.noPage) toast('Pas de page web ici'); });
+    case 'translate-sel': return pageAction('translate', { mode: 'selection' }).then((r) => { if (r?.noPage) toast('Pas de page web ici'); });
     case 'light': return setLightForActive();
     case 'bookmark': return toggleBookmark();
     case 'image-search': return pickImageAndSearch();
@@ -3548,6 +3580,180 @@ function toggleMute(t) {
   pushState();
 }
 function toast(msg) { if (win && !win.isDestroyed()) win.webContents.send('toast', msg); }
+
+// ─────────────────────────── Traduction (translate.js + translate-page.js) ───────────────────────────
+// Requêtes vers un moteur en ligne : session à part, en mémoire, sans cookies ni cache ni Referer, avec un
+// User-Agent neutre ; elle suit le VPN général s'il est actif.
+let translator = null, trSession = null;
+function trFetch(url, opt = {}) {
+  if (!trSession) {
+    trSession = session.fromPartition('nexa-translate', { cache: false });
+    trSession.setUserAgent('Mozilla/5.0');
+    trSession.webRequest.onBeforeSendHeaders((d, cb) => {
+      const h = {};
+      for (const [k, v] of Object.entries(d.requestHeaders)) if (!/^(cookie|referer|origin|accept-language|sec-ch-ua.*|sec-fetch-.*|user-agent|x-client-data)$/i.test(k)) h[k] = v;
+      h['User-Agent'] = 'Mozilla/5.0';
+      cb({ requestHeaders: h });
+    });
+    trSession.webRequest.onHeadersReceived((d, cb) => { const h = { ...d.responseHeaders }; for (const k of Object.keys(h)) if (/^set-cookie$/i.test(k)) delete h[k]; cb({ responseHeaders: h }); });
+    trSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));
+    try { const p = vpn?.proxyConfig?.(); if (p) trSession.setProxy(p); } catch {}
+  }
+  return trSession.fetch(url, { ...opt, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(20000) });
+}
+function setupTranslator() {
+  // moteur hors ligne : livré avec l'installateur (resources/translate) ou avec la mise à jour (vendor/translate)
+  const localDir = [app.isPackaged && path.join(process.resourcesPath, 'translate'), path.join(__dirname, 'vendor', 'translate')]
+    .find((d) => d && fs.existsSync(path.join(d, 'bergamot-translator-worker.wasm'))) || '';
+  translator = translateMod.create({ dataDir: app.getPath('userData'), getConfig: () => settings.data.translate, fetchClean: trFetch, localDir });
+  ipcMain.handle('nexa-tr-sel', (e, arg) => translateSelection(e.sender, arg));
+  ipcMain.on('nexa-tr-copy', (e, text) => {
+    if (!tabOfSender(e.sender)) return;
+    if (process.env.NEXA_SMOKE) { console.log('TR copy', JSON.stringify(String(text).slice(0, 80))); return; }   // tests : le presse-papiers de l'utilisateur n'est pas touché
+    clipboard.writeText(String(text || '').slice(0, 20000));
+  });
+  ipcMain.handle('nexa-tr-speak', async (e, text) => {
+    if (!tabOfSender(e.sender)) return null;
+    const pcm = await piperRender(String(text || '').slice(0, 1200));
+    if (process.env.NEXA_SMOKE) console.log('TR speak', pcm ? pcm.length : 0, 'octets');
+    return pcm ? { rate: PIPER_RATE, pcm } : null;
+  });
+}
+const tabOfSender = (wc) => { for (const t of tabs.values()) if (t.wc === wc && isWeb(t.url)) return t; return null; };
+function translateCfg() {
+  const c = settings.data.translate || {};
+  const st = translator?.status() || {};
+  return { engine: st.engine || '', choice: st.choice || '', label: st.label || '', ready: !!st.ready, remote: !!st.remote, engines: st.engines || [], localPairs: st.localPairs || [], libreUrl: c.libreUrl || '', libreReady: /^https?:\/\//i.test(c.libreUrl || ''), hasKey: !!c.libreKey, selection: c.selection !== false, cache: translator?.cacheSize() || 0 };
+}
+function translateSet(patch = {}) {
+  const c = { ...(settings.data.translate || {}) };
+  if ('engine' in patch) c.engine = ['libre', 'local', 'fake', ''].includes(patch.engine) ? patch.engine : '';
+  if ('libreUrl' in patch) { const u = String(patch.libreUrl || '').trim(); c.libreUrl = /^https?:\/\/[^\s]+$/i.test(u) ? u.slice(0, 300) : ''; }
+  if ('libreKey' in patch) c.libreKey = String(patch.libreKey || '').trim().slice(0, 200);
+  if ('selection' in patch) c.selection = !!patch.selection;
+  settings.data.translate = c; settings.save();
+  return translateCfg();
+}
+// Piper → PCM 16 bits mono (pour le bouton « Écouter » de la bulle, joué dans la page)
+function piperRender(text) {
+  return new Promise((resolve) => {
+    const clean = speechText(text);
+    if (!clean || !piperAvailable()) return resolve(null);
+    const chunks = [];
+    piperJobs.push({ text: clean, bytes: 0, onChunk(c) { chunks.push(c); }, onEnd(failed) { resolve(failed ? null : Buffer.concat(chunks)); } });
+    piperNext();
+  });
+}
+const trRun = (tab, code) => tab.wc.executeJavaScriptInIsolatedWorld(trPage.WORLD, [{ code }], false);
+async function detectPageLang(tab) {
+  if (!tab.wc || tab.wc.isDestroyed() || !isWeb(tab.url)) return;
+  try {
+    const r = await trRun(tab, trPage.detect());
+    const lang = r && r.conf >= 0.35 ? r.lang : '';
+    if (lang !== tab.lang) { tab.lang = lang; pushState(); }
+    if (process.env.NEXA_SMOKE) console.log('LANG', tab.url, JSON.stringify(r));
+  } catch {}
+}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+function noEngineMsg(reason, from) {
+  if (reason === 'no-pair') return `La traduction sur ce PC ne connaît pas encore ${from ? translateMod.langName(from) : 'cette langue'}. Pour les autres langues, indique un serveur LibreTranslate : accueil › Personnaliser › Système › Traduction.`;
+  return "Choisis d'abord un moteur de traduction : accueil › Personnaliser › Système › Traduction.";
+}
+
+async function translateAction(tab, mode) {
+  if (mode === 'selection') { tab.wc.send('nexa-tr', { type: 'selection' }); return { ok: true, selection: true }; }
+  if (mode === 'off' || (mode === 'toggle' && tab.tr)) { const was = !!tab.tr; await stopTranslate(tab); return { ok: true, off: true, was }; }
+  if (tab.tr) return { ok: true, already: true, from: tab.tr.from };
+  return translatePage(tab);
+}
+async function translatePage(tab) {
+  if (!tab?.wc || !isWeb(tab.url)) return { ok: false, noPage: true };
+  if (!tab.lang) await detectPageLang(tab);
+  const from = tab.lang || 'auto';
+  if (from === (settings.data.translate?.target || 'fr')) { toast('Cette page est déjà en français'); return { ok: false, same: true }; }
+  const st = translator.status(from);
+  if (!st.ready) { toast(noEngineMsg(st.reason, from)); return { ok: false, noEngine: true, reason: st.reason }; }
+  const gen = (tab.trGen || 0) + 1;
+  tab.trGen = gen;
+  tab.tr = { gen, from, busy: false, count: 0, timer: null };
+  pushState();
+  const pump = async (force, onFirst) => {
+    const T = tab.tr;
+    if (!T || T.gen !== gen) return;
+    if (!tab.wc || tab.wc.isDestroyed()) { clearInterval(T.timer); return; }
+    if (T.busy) return;
+    T.busy = true;
+    try {
+      for (let round = 0; round < 60; round++) {
+        // 1er lot petit (le haut de l'écran) : il s'affiche vite, même avec le moteur hors ligne
+        const t0 = Date.now();
+        const c = await trRun(tab, trPage.collect(force && round === 0 ? { force: true, max: 24, chars: 2500 } : {}));
+        if (!c?.items?.length) break;
+        const t1 = Date.now();
+        const r = await translator.translate(c.items.map((i) => ({ text: i.text, html: i.html })), { from, priv: tab.private });
+        if (tab.tr !== T) return;
+        const t2 = Date.now();
+        await trRun(tab, trPage.apply(c.items.map((it, i) => [it.id, r.texts[i]])));
+        if (process.env.NEXA_TR_DEBUG) console.log('TR round', round, 'n=', c.items.length, 'collect', t1 - t0, 'translate', t2 - t1, 'apply', Date.now() - t2, 'cached', r.cached);
+        T.count += c.items.length;
+        if (round === 0 && force) { pushState(); onFirst?.(); }
+        if (!c.more) break;
+      }
+    } catch (e) {
+      if (process.env.NEXA_SMOKE) console.log('TR ERR', e.message);
+      if (tab.tr === T && !T.count) { toast(e.code === 'no-engine' || e.code === 'no-pair' ? noEngineMsg(e.code, from) : 'Traduction impossible : ' + e.message); await stopTranslate(tab); return; }
+    } finally { if (tab.tr === T) T.busy = false; }
+  };
+  // on rend la main dès que la partie visible est traduite ; le reste de la page suit en arrière-plan
+  await new Promise((resolve) => { pump(true, resolve).finally(resolve); });
+  if (tab.tr?.gen !== gen) return { ok: false };
+  tab.tr.timer = setInterval(() => pump(false), 1500);
+  pushState();
+  if (process.env.NEXA_SMOKE) console.log('TR page', tab.url, 'segments=', tab.tr.count, 'from=', from, 'engine=', st.engine);
+  toast(`Page traduite ${from === 'auto' ? 'en français' : translateMod.fromName(from)} · clic sur l'icône de traduction pour revenir à l'original`);
+  sfx('done');
+  return { ok: true, from, fromName: from === 'auto' ? '' : translateMod.fromName(from), count: tab.tr.count };
+}
+async function stopTranslate(tab, { restore = true } = {}) {
+  if (!tab?.tr) return;
+  if (process.env.NEXA_TR_DEBUG) console.log('TR stop', restore, tab.url, new Error().stack.split('\n').slice(2, 4).join(' | '));
+  clearInterval(tab.tr.timer);
+  tab.tr = null;
+  pushState();
+  if (restore && tab.wc && !tab.wc.isDestroyed()) {
+    try { const r = await trRun(tab, trPage.restore()); if (process.env.NEXA_SMOKE) console.log('TR restore', JSON.stringify(r)); } catch {}
+    toast('Page originale');
+  }
+}
+// sélection : pastille (moteur en ligne : rien ne part sans clic) ou traduction directe (moteur local)
+async function translateSelection(sender, arg = {}) {
+  const tab = tabOfSender(sender);
+  if (!tab || !translator) return null;
+  const text = String(arg.text || '').trim().slice(0, 4000);
+  if (!text) return null;
+  const target = settings.data.translate?.target || 'fr';
+  const d = trPage.detectLang(text, '');
+  const words = text.split(/\s+/).length;
+  // un ou deux mots : la langue de la page compte plus que la détection
+  let from = d.conf >= 0.3 && (words > 2 || d.conf >= 0.6) ? d.lang : (tab.lang || d.lang || '');
+  if (words <= 2 && tab.lang && tab.lang !== target && !/[éèêàùçœ]/i.test(text)) from = tab.lang;
+  const foreign = !!from && from !== target;
+  const st = translator.status(from || 'auto');
+  if (!arg.explicit) {
+    if (settings.data.translate?.selection === false || !st.ready || !foreign) return { show: false };
+    if (st.remote || text.length > 600) return { show: 'pill' };
+  }
+  if (!foreign && from === target) return { show: 'card', head: 'Déjà en français', out: text };
+  if (!st.ready) return { error: noEngineMsg(st.reason, from) };
+  try {
+    const parts = text.split(/\n{1,}/).map((x) => x.trim()).filter(Boolean).slice(0, 40);
+    const r = await translator.translate(parts.map((t) => ({ text: t })), { from: from || 'auto', priv: tab.private });
+    if (process.env.NEXA_SMOKE) console.log('TR sel', JSON.stringify(text.slice(0, 60)), from, '→', JSON.stringify(r.texts.join(' / ').slice(0, 80)), r.engine);
+    return { show: 'card', head: `${from ? cap(translateMod.langName(from)) : 'Langue détectée'} → ${translateMod.langName(target)}`, out: r.texts.join('\n') };
+  } catch (e) {
+    return { error: e.code === 'no-engine' || e.code === 'no-pair' ? noEngineMsg(e.code, from) : 'Traduction impossible : ' + e.message };
+  }
+}
 function onPaletteMessage(e, cmd, arg) {
   if (!paletteView || e.sender !== paletteView.webContents) return;
   if (cmd === 'palette-close') return closePalette();
@@ -3613,6 +3819,7 @@ async function pageAction(action, arg = {}) {
       case 'pip': return { ok: true, r: await pictureInPicture(arg.mode) };
       case 'find': return await findForVoice(tab, String(arg.text || '').slice(0, 200));
       case 'note': return await savePageToNotes(tab);
+      case 'translate': return await translateAction(tab, arg.mode || 'toggle');
       default: return { ok: false };
     }
   } catch (e) {
@@ -4080,6 +4287,8 @@ async function enforceRamLimit() {
   }
   // Whisper tourne à part : on le libère aussi si on dépasse encore
   if (used > lim && !assistantView && !voiceListening) ai.whisper.stop();
+  // moteur de traduction hors ligne inactif : libéré aussi (il redémarre en 1 à 2 s si besoin)
+  if (used > lim) translator?.stopIdle?.();
   if (n) pushState();
   if (used > lim * 1.1 && Date.now() - ramWarned > 10 * 60 * 1000 && !n) {
     ramWarned = Date.now();
@@ -4423,7 +4632,7 @@ if (!app.requestSingleInstanceLock()) {
     purgeSpaceTrash();
     vpn = vpnMod.create({
       dataDir: app.getPath('userData'),
-      sessions: () => allSessions(),
+      sessions: () => [...allSessions(), trSession].filter(Boolean),
       rules: settings.data.vpnRules || {},
       config: () => settings.data.vpn?.config,
       onTunnel: (kind, st) => {   // tunnel d'une règle par site prêt : on recharge les pages qui l'attendaient
@@ -4449,6 +4658,7 @@ if (!app.requestSingleInstanceLock()) {
     setupIpc();
     setupAssistantIpc();
     setupOverlayIpc();
+  setupTranslator();
     blockerReady = initBlocker();
     await setupExtensions();
     createWindow();
@@ -4467,7 +4677,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit());
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
-  app.on('will-quit', () => { ai.stopAll(); vpn?.shutdown(); try { pcProc?.kill(); } catch {} });
+  app.on('will-quit', () => { try { translator?.flush(); } catch {} ai.stopAll(); vpn?.shutdown(); try { pcProc?.kill(); } catch {} });
 }
 
 function runSmoke(dir) {
@@ -4574,6 +4784,20 @@ function runSmoke(dir) {
       else if (s.startsWith('autotick')) { autoSpaceState = s.endsWith(':in') ? 'in' : null; spaceAutoTick(); console.log('AUTOTICK', spaceOf(cur), JSON.stringify(courseNow())); }
       else if (s === 'spacestate') { saveCtx(); console.log('SPACES', JSON.stringify(wins.map((W) => ({ space: W.space, tabs: W.order.map((id) => { const t = tabs.get(id); return (t.pinned ? '📌' : '') + (t.url || '').replace(/^https?:\/\//, '') + '@' + (t.private ? 'priv' : t.space); }), parked: [...W.parked].map(([k, p]) => k + ':' + p.order.length) }))), 'sessions', spaceSessions.size, 'saved', JSON.stringify(Object.fromEntries(Object.entries(spacesData().saved).map(([k, v]) => [k, v.tabs.length])))); }
       else if (s.startsWith('closewin:')) { wins[Number(s.slice(9))]?.win.close(); await new Promise((r) => setTimeout(r, 800)); }
+      else if (s === 'translate' || s === 'untranslate') console.log('TRACT', JSON.stringify(await pageAction('translate', { mode: s === 'translate' ? 'on' : 'off' })));
+      else if (s.startsWith('trset:')) { const [k, v] = s.slice(6).split('='); console.log('TRSET', JSON.stringify(translateSet({ [k]: v === 'false' ? false : v === 'true' ? true : v }))); }
+      else if (s === 'trclear') console.log('TRCLEAR', translator.clear());
+      else if (s === 'trstate') { const t = activeTab(); console.log('TRSTATE', JSON.stringify({ lang: t?.lang, tr: t?.tr ? { from: t.tr.from, count: t.tr.count } : null, cache: translator.cacheSize(), local: translator.localRunning(), rssMB: Math.round(process.memoryUsage().rss / 1048576) })); }
+      else if (s === 'trstop') { translator.stop(); await new Promise((r) => setTimeout(r, 1500)); }
+      else if (s === 'trprobe' || s.startsWith('trclick:')) {
+        const t = activeTab();
+        const info = await new Promise((res) => { const on = (e, m) => { if (e.sender === t.wc) { ipcMain.removeListener('nexa-tr-probe', on); res(m); } }; ipcMain.on('nexa-tr-probe', on); t.wc.send('nexa-tr', { type: 'probe' }); setTimeout(() => { ipcMain.removeListener('nexa-tr-probe', on); res(null); }, 1500); });
+        console.log('TRPROBE', JSON.stringify(info));
+        const r = s.startsWith('trclick:') && info?.rects?.[s.slice(8)];
+        if (r) { const x = Math.round(r.x + r.w / 2), y = Math.round(r.y + r.h / 2); t.wc.sendInputEvent({ type: 'mouseMove', x, y }); t.wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 }); t.wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await new Promise((res) => setTimeout(res, 300)); }
+      }
+      else if (s === 'mutetab') activeTab()?.wc?.setAudioMuted(true);
+      else if (s === 'winpos') console.log('WINPOS', JSON.stringify(wins.map((W) => ({ b: W.win.getBounds(), focused: W.win.isFocused(), display: screen.getDisplayMatching(W.win.getBounds()).id === screen.getPrimaryDisplay().id ? 'principal' : 'secondaire' }))));
       else if (s.startsWith('ajs:')) await assistantView?.webContents.executeJavaScript(s.slice(4)).then((r) => console.log('AJS', JSON.stringify(r))).catch((e) => console.log('AJS ERR', e.message));
       else if (s.startsWith('pjs:')) await paletteView?.webContents.executeJavaScript(s.slice(4)).then((r) => console.log('PJS', JSON.stringify(r))).catch((e) => console.log('PJS ERR', e.message));
       else if (s === 'shot') await screenshotTab();

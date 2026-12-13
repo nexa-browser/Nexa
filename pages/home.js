@@ -603,6 +603,7 @@ function renderPrefs() {
   $('#ram-val').textContent = prefs.ramLimit ? 'Limite : ' + ramText(prefs.ramLimit) : 'Sans limite';
   $('#ram-msg').textContent = `Utilisé maintenant : ${ramText(prefs.ramUsed)} sur ${ramText(prefs.totalRam)}. Au-delà de la limite, les onglets inactifs s'endorment (ils se rechargent quand tu y reviens).`;
   renderDisk();
+  renderTranslate();
   $('#p-https').checked = prefs.httpsFirst; $('#p-clean').checked = prefs.cleanLinks; $('#p-safe').checked = prefs.safeBrowsing; $('#p-dns').checked = prefs.secureDns;
   $('#sec-msg').textContent = prefs.dangerLists ? `${prefs.dangerLists.toLocaleString('fr-FR')} sites dangereux connus, listes mises à jour toutes les 12 h. Les pubs et traqueurs sont bloqués par le bouclier.` : 'Les listes de sites dangereux se téléchargent au premier lancement.';
   $('#ver-msg').textContent = `Nexa ${prefs.version} · mises à jour automatiques au démarrage`;
@@ -624,6 +625,43 @@ $('#p-whisper').onchange = (e) => { sfx('tick'); prefsSet({ whisper: e.target.ch
 $('#p-theme').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; sfx('tick'); prefsSet({ uiTheme: b.dataset.v }).then(renderPrefs); };
 $('#p-ram').oninput = (e) => { const v = Number(e.target.value); $('#ram-val').textContent = v ? 'Limite : ' + ramText(v * 1024) : 'Sans limite'; };
 $('#p-ram').onchange = (e) => { sfx('tick'); prefsSet({ ramLimit: Number(e.target.value) * 1024 }); };
+
+// ───── Traduction ─────
+async function renderTranslate(c) {
+  c = c || await nexa.call('translate-get').catch(() => null);
+  if (!c) return;
+  const names = { '': 'Automatique', libre: 'Serveur LibreTranslate', local: 'Sur ce PC', fake: 'Test' };
+  const hasLocal = c.engines.some((e) => e.id === 'local' && e.ready);
+  const list = [...(hasLocal ? [{ id: '' }] : []), ...c.engines.filter((e) => (e.id !== 'fake' || c.choice === 'fake') && (e.id !== 'local' || e.ready))];
+  const sel = hasLocal ? c.choice : (c.choice || c.engine);
+  $('#tr-engine').innerHTML = list.map((e) => `<button data-v="${e.id}" class="${e.id === sel ? 'sel' : ''}">${names[e.id] || e.label}</button>`).join('');
+  $('#tr-form').hidden = !(sel === 'libre' || (sel === '' && hasLocal));
+  const LN = { en: 'anglais', de: 'allemand', es: 'espagnol', it: 'italien', pt: 'portugais', nl: 'néerlandais', ru: 'russe', pl: 'polonais', fr: 'français' };
+  const offline = (c.localPairs || []).filter((p) => p.endsWith('fr')).map((p) => LN[p.slice(0, 2)] || p.slice(0, 2)).join(', ');
+  const host = (() => { try { return new URL(c.libreUrl).host; } catch { return 'ce serveur'; } })();
+  if (document.activeElement !== $('#tr-url')) $('#tr-url').value = c.libreUrl;
+  $('#tr-key').placeholder = c.hasKey ? 'Clé API enregistrée (laisser vide pour la garder)' : 'Clé API (facultative)';
+  $('#p-trsel').checked = c.selection;
+  $('#tr-cache').textContent = `${c.cache.toLocaleString('fr-FR')} traduction${c.cache > 1 ? 's' : ''} gardée${c.cache > 1 ? 's' : ''} sur ce PC`;
+  $('#tr-msg').textContent = sel === '' && hasLocal
+    ? `Depuis l'${offline || 'anglais'} : traduit sur ton PC, rien ne part sur Internet. ` + (c.libreReady ? `Autres langues : envoyées à ${host}, sans cookies ni empreinte, et seulement après ton clic.` : 'Pour les autres langues, indique un serveur LibreTranslate (facultatif).')
+    : sel === 'local' ? `Traduction sur ton PC, rien ne part sur Internet. Langue disponible : ${offline || 'anglais'} → français.`
+    : sel === 'libre' && !c.libreReady ? "Indique l'adresse de ton serveur LibreTranslate (le tien, ou une instance publique)."
+    : !c.ready ? 'Choisis un moteur de traduction.'
+    : c.remote ? `Le texte à traduire est envoyé à ${host}, sans cookies, sans adresse de page ni empreinte du navigateur. Rien ne part avant ton clic.`
+    : 'La traduction se fait sur ton PC : rien ne part sur Internet.';
+}
+$('#tr-engine').onclick = async (e) => { const b = e.target.closest('button'); if (!b) return; sfx('tick'); renderTranslate(await nexa.call('translate-set', { engine: b.dataset.v })); };
+$('#tr-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const patch = { libreUrl: $('#tr-url').value };
+  if ($('#tr-key').value) patch.libreKey = $('#tr-key').value;
+  $('#tr-key').value = '';
+  const c = await nexa.call('translate-set', patch);
+  sfx(c.ready ? 'save' : 'tap'); renderTranslate(c);
+});
+$('#p-trsel').onchange = async (e) => { sfx('tick'); renderTranslate(await nexa.call('translate-set', { selection: e.target.checked })); };
+$('#tr-clear').onclick = async () => { sfx('done'); renderTranslate(await nexa.call('translate-clear')); };
 
 // ───── Stockage ─────
 const mo = (n) => (n >= 1024 ? (n / 1024).toFixed(1).replace('.', ',') + ' Go' : n + ' Mo');

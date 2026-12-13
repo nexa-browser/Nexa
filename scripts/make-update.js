@@ -31,6 +31,9 @@ for (const name of deps) {
     filter: (f) => !/[\\/](test|tests|spec|docs|examples?|\.github)([\\/]|$)|\.(md|map)$|\.d\.ts$/i.test(path.relative(root, f)),
   });
 }
+// Moteur de traduction hors ligne : une installation ancienne ne l'a pas dans resources/
+const trDir = path.join(root, 'vendor', 'translate');
+if (fs.existsSync(path.join(trDir, 'bergamot-translator-worker.wasm'))) fs.cpSync(trDir, path.join(tmp, 'vendor', 'translate'), { recursive: true });
 const electron = require(path.join(root, 'node_modules', 'electron', 'package.json')).version.split('.')[0];
 fs.writeFileSync(path.join(tmp, 'update-manifest.json'), JSON.stringify({
   version: pkg.version, electron, setup: path.join(root, 'release', 'Nexa-Setup.exe'), date: new Date().toISOString(),

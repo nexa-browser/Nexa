@@ -56,6 +56,25 @@ const exe = (f) => fs.chmodSync(f, 0o755);
     [path.join(root, 'vendor', 'piper', 'fr_FR-siwis-medium.onnx.json'), HF + 'rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json'],
   ];
   for (const [file, url] of shared) if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); await get(url, file); }
+  // Traduction hors ligne (Bergamot) : modèle anglais → français de Mozilla, vérifié par empreinte SHA-256
+  const BERGAMOT = 'https://storage.googleapis.com/bergamot-models-sandbox/0.3.3/';
+  const TR_MODELS = {
+    enfr: {
+      'model.enfr.intgemm.alphas.bin': '0678019c4d74c8c81d2de17e3e58d3aba5f5eb48f5595d9240c17f69d30461de',
+      'lex.50.50.enfr.s2t.bin': '38fb44bad1fd5f1e6bfdcf15cc8baa09d61aad2a4f9c587914e24e7b5c25c32c',
+      'vocab.fren.spm': '4c84b95b62c930f0791466d73eb996841eef474c96d0c2f0e6c6d80640f2005a',
+    },
+  };
+  const sha256 = (f) => require('crypto').createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  for (const [pair, files] of Object.entries(TR_MODELS)) {
+    for (const [name, hash] of Object.entries(files)) {
+      const file = path.join(root, 'vendor', 'translate', 'models', pair, name);
+      if (fs.existsSync(file) && sha256(file) === hash) continue;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      await get(BERGAMOT + pair + '/' + name, file);
+      if (sha256(file) !== hash) { fs.rmSync(file, { force: true }); throw new Error(`${name} : empreinte SHA-256 inattendue`); }
+    }
+  }
   if (osName === 'win') { console.log('vendor (Windows) prêt'); return; }
 
   console.log('Piper (voix de Nexa)');

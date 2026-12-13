@@ -5,6 +5,7 @@ vendor-linux/
 build-info.json
 # trop gros pour Git : la compilation automatique les télécharge (scripts/fetch-vendor.js)
 vendor/models/
+vendor/translate/models/
 vendor/piper/*.onnx
 private/
 .claude/

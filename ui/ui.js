@@ -285,6 +285,12 @@ function renderToolbar() {
 
   $('#private-pill').hidden = !a?.private;
   $('#mic').hidden = !!state.voiceOff;   // assistant vocal coupé depuis l'accueil
+  // traduction : icône discrète quand la page n'est pas en français, allumée quand elle est traduite
+  const trb = $('#translate');
+  trb.hidden = !a || a.internal || !(a.lang || a.tr);
+  trb.classList.toggle('on', !!a?.tr);
+  trb.classList.toggle('busy', a?.tr === 'busy');
+  trb.title = a?.tr ? 'Page traduite en français — clic : revenir à la version originale' : a?.lang ? `Page en ${a.langName} — clic : traduire en français` : 'Traduire la page en français';
   const keys = $('#keys');
   keys.hidden = !a?.keys;
   keys.title = a?.keys > 1 ? `${a.keys} comptes enregistrés pour ce site : choisir lequel remplir` : 'Remplir l\'identifiant et le mot de passe enregistrés pour ce site';
@@ -420,6 +426,7 @@ $('#light').onclick = () => { sfx('tap'); api.send('light-toggle'); };
 $('#mic').onclick = () => api.send('voice');
 $('#notes').onclick = () => { sfx('tap'); api.send('notes'); };
 $('#shield').onclick = () => api.send('adblock');
+$('#translate').onclick = () => { sfx('tap'); api.send('translate'); };
 $('#secure').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); sfx('tap'); api.send('site-menu', { x: r.left - 4, y: r.bottom + 8 }); };
 $('#keys').onclick = (e) => { sfx('tap'); const r = e.currentTarget.getBoundingClientRect(); api.send('keys-menu', { x: r.left, y: r.bottom + 2 }); };
 $('#ext').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('ext-menu', { x: r.left, y: r.bottom + 2 }); };
