@@ -1,0 +1,69 @@
+/* Assistant d'importation */
+.imp { max-width: 760px; }
+.imp-head h1 { margin: 0; font: 400 46px/1.05 var(--serif); letter-spacing: -.01em; }
+.imp-head h1 em { color: var(--text-2); }
+.lead { margin: 14px 0 0; color: var(--text-2); font-size: 15px; line-height: 1.6; }
+.lead span { display: block; color: var(--text-3); font-size: 13px; }
+.sub { margin: 38px 2px 14px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.loading { padding: 26px; color: var(--text-3); }
+
+.sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.src { position: relative; display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 22px; border: 0; text-align: left;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--line); transition: background .18s, box-shadow .18s, transform .35s cubic-bezier(.22, 1, .36, 1);
+  animation: rise .5s cubic-bezier(.22, 1, .36, 1) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+.src:hover { background: var(--card-2); transform: translateY(-2px); }
+.src.sel { background: var(--card-2); box-shadow: inset 0 0 0 1.5px var(--accent), 0 10px 30px rgba(0, 0, 0, .25); }
+.src .logo { width: 44px; height: 44px; border-radius: 15px; flex: none; display: grid; place-items: center; background: var(--card-3);
+  font: 600 18px var(--sans); color: var(--text); }
+.src b { display: block; font-weight: 600; }
+.src small { display: block; color: var(--text-3); font-size: 12px; line-height: 1.45; margin-top: 2px; }
+.src select { margin-top: 8px; max-width: 100%; height: 28px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--card-3); color: var(--text); font: 12px var(--sans); padding: 0 6px; }
+.src .tick { position: absolute; right: 12px; top: 12px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 700; opacity: 0; transform: scale(.6); transition: opacity .2s, transform .3s cubic-bezier(.3, 1.6, .5, 1); }
+.src.sel .tick { opacity: 1; transform: none; }
+.none { padding: 22px; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); }
+
+.opts { display: grid; gap: 10px; }
+.opt { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border-radius: 20px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+  transition: background .15s, opacity .2s; animation: rise .45s cubic-bezier(.22, 1, .36, 1) backwards; }
+.opt:nth-child(2) { animation-delay: 40ms; } .opt:nth-child(3) { animation-delay: 80ms; } .opt:nth-child(4) { animation-delay: 120ms; } .opt:nth-child(5) { animation-delay: 160ms; }
+.opt:hover { background: var(--card-2); }
+.opt.off { opacity: .45; pointer-events: none; }
+.opt input { display: none; }
+.opt > i { width: 22px; height: 22px; margin-top: 1px; border-radius: 8px; flex: none; box-shadow: inset 0 0 0 1.5px var(--line-2); display: grid; place-items: center; transition: background .15s; }
+.opt > i::after { content: ""; width: 10px; height: 6px; border: 2px solid var(--bg); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px) scale(0); transition: transform .25s cubic-bezier(.3, 1.6, .5, 1); }
+.opt input:checked + i { background: var(--accent); box-shadow: none; }
+.opt input:checked + i::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
+.opt > span { flex: 1; min-width: 0; }
+.opt b { display: block; font-weight: 600; }
+.opt small { display: block; color: var(--text-3); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
+.opt em { font-style: normal; color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 2px; }
+.top { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.top span { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 6px; border-radius: 13px; background: var(--card-3); font-size: 12px; color: var(--text-2); }
+.top img { width: 14px; height: 14px; border-radius: 4px; }
+.exts { display: grid; gap: 4px; margin-top: 10px; max-height: 220px; overflow: auto; }
+.exts label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); cursor: pointer; padding: 3px 0; }
+.exts label input { accent-color: #d6d6da; width: 14px; height: 14px; }
+.exts label i { font-style: normal; color: var(--text-3); }
+
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; align-items: center; }
+.actions .btn-main, .actions .link { display: inline-flex; align-items: center; }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.steps li { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line);
+  animation: rise .4s cubic-bezier(.22, 1, .36, 1) backwards; }
+.steps li .st { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.steps li.run .st { border: 2px solid var(--line-2); border-top-color: var(--text); animation: spin .8s linear infinite; }
+.steps li.ok .st { background: var(--accent); color: var(--bg); animation: pop .35s cubic-bezier(.3, 1.6, .5, 1); }
+.steps li.warn .st { background: var(--card-3); color: var(--text); }
+.steps li b { font-weight: 600; }
+.steps li span { flex: 1; min-width: 0; }
+.steps li small { display: block; color: var(--text-3); font-size: 12px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pop { from { transform: scale(.4); } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); filter: blur(3px); } }
+
+.files { margin-top: 46px; padding-top: 6px; border-top: 1px solid var(--line); }
+.files p { color: var(--text-3); font-size: 13px; margin: 0; }
+.f-msg { margin-top: 12px !important; color: var(--text-2) !important; min-height: 20px; }
+@media (prefers-reduced-motion: reduce) { .src, .opt, .steps li { animation: none; } }

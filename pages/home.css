@@ -380,3 +380,4 @@ body.idle .wall, body.idle .wall * { animation-play-state: paused !important; }
   .spec { transition: background .2s; }
   .tile.spec:hover, .ws-card.spec:hover, a.fact.news.spec:hover { transform: none; }
 }
+.c-row .btn-ghost.small { height: 30px; padding: 0 12px; border-radius: 15px; font-size: 12px; flex: none; }

@@ -22,16 +22,24 @@ function NexaList(opts) {
 
   function render() {
     const q = $('#filter').value.trim().toLowerCase();
-    const shown = q ? items.filter((it) => (it.title || '').toLowerCase().includes(q) || it.url.toLowerCase().includes(q)) : items;
+    let shown = q ? items.filter((it) => (it.title || '').toLowerCase().includes(q) || it.url.toLowerCase().includes(q) || (it.folder || '').toLowerCase().includes(q)) : items;
+    if (opts.group === 'folder') {   // favoris importés : regroupés par dossier, ceux de Nexa d'abord
+      const rank = new Map();
+      for (const it of shown) { const f = it.folder || ''; if (!rank.has(f)) rank.set(f, f ? rank.size + 1 : 0); }
+      shown = shown.map((it, i) => [it, i]).sort((a, b) => rank.get(a[0].folder || '') - rank.get(b[0].folder || '') || a[1] - b[1]).map((x) => x[0]);
+    }
     const list = $('#list');
     if (!shown.length) { list.innerHTML = `<div class="empty">${q ? 'Aucun résultat.' : esc(opts.empty)}</div>`; return; }
     let html = ''; let last = '';
     shown.slice(0, 1500).forEach((it, i) => {
-      if (opts.group) {
+      if (opts.group === 'folder') {
+        const label = it.folder || 'Favoris Nexa';
+        if (label !== last) { html += `<div class="group-title">${esc(label)}</div>`; last = label; }
+      } else if (opts.group) {
         const label = dayLabel(it.time);
         if (label !== last) { html += `<div class="group-title">${esc(label)}</div>`; last = label; }
       }
-      const time = opts.group ? `<span class="time">${new Date(it.time).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>` : '';
+      const time = opts.group === true ? `<span class="time">${new Date(it.time).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>` : '';
       html += `<a class="row" href="${esc(it.url)}" title="${esc(it.url)}">${time}
         <span class="fav">${fav(it)}</span>
         <span class="main"><div class="t">${esc(it.title || it.url)}</div><div class="u">${esc(host(it.url))}</div></span>

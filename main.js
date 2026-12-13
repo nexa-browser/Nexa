@@ -2,7 +2,7 @@
 // Nexa — navigateur personnel (processus principal Electron)
 const {
   app, BrowserWindow, WebContentsView, session, ipcMain, protocol, Menu,
-  dialog, shell, clipboard, ClipboardItem, net, Notification, nativeImage, nativeTheme, screen, systemPreferences,
+  dialog, shell, clipboard, ClipboardItem, net, safeStorage, Notification, nativeImage, nativeTheme, screen, systemPreferences,
 } = require('electron');
 const plat = require('./platform');
 const defBrowser = require('./default-browser');
@@ -19,6 +19,7 @@ const os = require('os');
 const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const voiceCmd = require('./voice-commands');
+const importer = require('./importer');
 
 // ─────────────────────────── Constantes ───────────────────────────
 const SEARCH_URL = 'https://search.brave.com/search?q=';
@@ -1067,6 +1068,171 @@ async function addressMenuTemplate(p = {}) {
   ];
 }
 
+// ─────────────────────────── Import depuis un autre navigateur ───────────────────────────
+// Lecture des profils (importer.js), puis fusion dans les données de Nexa sans doublons.
+const IMPORT_URL = 'nexa://import/';
+function importBookmarks(list, source) {
+  const have = new Set(bookmarks.data.map((b) => b.url));
+  let n = 0;
+  for (const b of list || []) {
+    if (!b?.url || have.has(b.url)) continue;
+    have.add(b.url);
+    bookmarks.data.push({ url: b.url, title: b.title || b.url, favicon: null, time: b.time || Date.now(), folder: [source, b.folder].filter(Boolean).join(' / ') });
+    n++;
+  }
+  if (n) bookmarks.save();
+  return n;
+}
+function importHistory(list) {
+  const byUrl = new Map(history.data.map((h) => [h.url, h]));
+  const add = [];
+  for (const h of list || []) {
+    const e = byUrl.get(h.url);
+    if (e) { e.n = (e.n || 1) + (h.visits || 1); continue; }
+    const x = { url: h.url, title: h.title || h.url, favicon: null, time: h.time || Date.now(), n: h.visits || 1, imp: 1 };
+    byUrl.set(h.url, x); add.push(x);
+  }
+  if (!add.length) return 0;
+  history.data = [...add, ...history.data].sort((a, b) => (a.time || 0) - (b.time || 0)).slice(-4500);
+  history.save();
+  return add.length;
+}
+function importShortcuts(list) {
+  const top = (list || []).filter((s) => /^https?:\/\//.test(s.url)).slice(0, 8).map((s) => ({ title: String(s.title).slice(0, 30), url: s.url }));
+  if (!top.length) return 0;
+  settings.data.shortcutsBeforeImport = settings.data.shortcuts;
+  settings.data.shortcuts = top;
+  settings.save();
+  return top.length;
+}
+
+// ───── Coffre de mots de passe ─────
+// Un seul fichier chiffré par le système (DPAPI sous Windows, Trousseau sous macOS, libsecret sous Linux) :
+// lisible seulement par ta session. Nexa ne garde en mémoire que la liste des sites, pas les mots de passe.
+const VAULT_FILE = () => path.join(app.getPath('userData'), 'passwords.bin');
+let vaultIdx = new Map();   // site → [{ i, username }] (jamais les mots de passe)
+const bareHost = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/^(www|m|login|accounts|auth|signin|connect)\./, ''); } catch { return ''; } };
+async function vaultUsable() {
+  try {
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) return false;
+    if (plat.LINUX && safeStorage.getSelectedStorageBackend?.() === 'basic_text') return false;   // pas de trousseau : on refuse de stocker en clair
+    return true;
+  } catch { return false; }
+}
+async function vaultRead() {
+  try { return JSON.parse((await safeStorage.decryptStringAsync(await fs.promises.readFile(VAULT_FILE()))).result); } catch { return []; }
+}
+function vaultIndex(list) {
+  vaultIdx = new Map();
+  list.forEach((e, i) => { const h = bareHost(e.origin); if (h) { if (!vaultIdx.has(h)) vaultIdx.set(h, []); vaultIdx.get(h).push({ i, username: e.username }); } });
+}
+async function vaultWrite(list) {
+  const f = VAULT_FILE();
+  await fs.promises.writeFile(f + '.tmp', Buffer.from(await safeStorage.encryptStringAsync(JSON.stringify(list))));
+  await fs.promises.rename(f + '.tmp', f);
+  vaultIndex(list);
+}
+async function vaultLoadIndex() { if (fs.existsSync(VAULT_FILE())) { vaultIndex(await vaultRead()); pushState(); } }
+const vaultUsers = (url) => vaultIdx.get(bareHost(url)) || [];
+const vaultCount = (url) => vaultUsers(url).length;
+async function vaultMerge(items) {
+  if (!(await vaultUsable())) return { added: 0, updated: 0, error: "Le chiffrement du système n'est pas disponible : les mots de passe n'ont pas été importés." };
+  const list = await vaultRead();
+  const key = (e) => bareHost(e.origin) + '\n' + e.username;
+  const idx = new Map(list.map((e, i) => [key(e), i]));
+  let added = 0, updated = 0;
+  for (const it of items || []) {
+    if (!it?.origin || !it.password) continue;
+    const e = { origin: it.origin, username: it.username || '', password: it.password, time: Date.now() };
+    const i = idx.get(key(e));
+    if (i == null) { idx.set(key(e), list.length); list.push(e); added++; }
+    else if (list[i].password !== e.password) { list[i] = e; updated++; }
+  }
+  if (added || updated) await vaultWrite(list);
+  return { added, updated };
+}
+// Remplit identifiant + mot de passe dans la page, depuis un monde isolé (les scripts du site ne voient pas la fonction)
+function fillCredentials(tab, entry) {
+  if (!tab?.wc || bareHost(tab.url) !== bareHost(entry.origin)) return;
+  const code = `(() => {
+    const U = ${JSON.stringify(entry.username)}, P = ${JSON.stringify(entry.password)};
+    const vis = (e) => e && !e.disabled && !e.readOnly && e.getClientRects().length > 0;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    const put = (e, v) => { e.focus(); setter.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+    const act = document.activeElement;
+    const pws = [...document.querySelectorAll('input[type=password]')].filter(vis);
+    const pass = pws.includes(act) ? act : pws[0];
+    const scope = pass?.form || document;
+    const users = [...scope.querySelectorAll('input[type=email], input[type=text], input[type=tel], input:not([type])')].filter(vis);
+    let user = users.includes(act) ? act : null;
+    if (!user && pass) user = users.filter((e) => e.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || null;
+    if (!user) user = users.find((e) => /user|mail|login|ident|compte/i.test((e.name || '') + (e.id || '') + (e.autocomplete || ''))) || null;
+    if (user && U) put(user, U);
+    if (pass) put(pass, P);
+    return { user: !!user, pass: !!pass };
+  })()`;
+  tab.wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]).then((r) => {
+    if (process.env.NEXA_SMOKE) console.log('PWFILL', JSON.stringify(r?.[0] ?? r));
+    if (r?.pass || r?.user || r?.[0]?.pass) sfx('check');
+  }).catch(() => {});
+}
+function credentialItems(tab) {
+  if (!tab?.wc || tab.private) return [];
+  return vaultUsers(tab.url).map(({ i, username }) => ({
+    label: `Remplir : ${username || '(sans identifiant)'}`,
+    click: async () => { const e = (await vaultRead())[i]; if (e) fillCredentials(tab, e); },
+  }));
+}
+function showKeysMenu(pos) {
+  const tab = activeTab();
+  const items = credentialItems(tab);
+  if (items.length === 1) return items[0].click();
+  Menu.buildFromTemplate([...items, { type: 'separator' }, { label: 'Gérer les mots de passe…', click: () => createTab('nexa://passwords/', { afterActive: true }) }])
+    .popup({ window: win, x: Math.round(pos?.x ?? 0), y: Math.round(pos?.y ?? 0) });
+}
+
+async function importRun(arg) {
+  const what = arg?.what || {};
+  const r = await importer.read(arg.source, arg.dir, {
+    bookmarks: !!what.bookmarks, history: !!what.history, shortcuts: !!what.shortcuts, passwords: !!what.passwords,
+  }, { days: 90 });
+  const out = { source: r.source, errors: r.errors };
+  if (what.bookmarks && r.bookmarks) out.bookmarks = importBookmarks(r.bookmarks, `Importés de ${r.source}`);
+  if (what.history && r.history) out.history = importHistory(r.history);
+  if (what.shortcuts && r.shortcuts) out.shortcuts = importShortcuts(r.shortcuts);
+  if (what.passwords && r.passwords) { out.passwords = await vaultMerge(r.passwords.items); out.passwords.failed = r.passwords.failed; }
+  settings.data.imported = { from: r.source, at: Date.now() };
+  settings.save();
+  pushState();
+  return out;
+}
+async function importFile(kind) {
+  const isPw = kind === 'passwords';
+  const r = await dialog.showOpenDialog(win, {
+    title: isPw ? 'Importer des mots de passe (fichier CSV)' : 'Importer des favoris (fichier HTML)', properties: ['openFile'],
+    filters: [isPw ? { name: 'Mots de passe CSV', extensions: ['csv'] } : { name: 'Favoris HTML', extensions: ['html', 'htm'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const text = fs.readFileSync(r.filePaths[0], 'utf8');
+  if (isPw) {
+    const p = importer.parsePasswordCsv(text);
+    if (p.error) return { error: p.error };
+    const res = await vaultMerge(p.items);
+    return { passwords: res, file: path.basename(r.filePaths[0]), csv: r.filePaths[0] };
+  }
+  return { bookmarks: importBookmarks(importer.parseBookmarksHtml(text), `Importés (${path.basename(r.filePaths[0])})`) };
+}
+// Premier lancement : l'assistant s'ouvre si un autre navigateur est trouvé sur l'ordinateur
+function maybeOfferImport() {
+  if (settings.data.importOffered || process.env.NEXA_SMOKE) return;
+  settings.data.importOffered = true; settings.save();
+  setTimeout(() => {
+    let found = [];
+    try { found = importer.detect({ days: 90 }).filter((b) => b.profiles.some((p) => p.counts.bookmarks || p.counts.history)); } catch {}
+    if (found.length) createTab(IMPORT_URL + '?first=1', { silent: true });
+  }, 1500);
+}
+
 // ─────────────────────────── Raccourcis clavier ───────────────────────────
 function handleShortcut(input, tab) {
   if (input.type !== 'keyDown') return false;
@@ -1157,6 +1323,8 @@ function showContextMenu(tab, p) {
     sep();
   }
   if (p.isEditable) {
+    const creds = credentialItems(tab);
+    if (creds.length) { t.push(creds.length === 1 ? { ...creds[0], label: creds[0].label.replace('Remplir', 'Remplir avec Nexa') } : { label: 'Remplir avec Nexa', submenu: creds }); sep(); }
     t.push(
       { label: 'Annuler', role: 'undo', enabled: p.editFlags.canUndo },
       { label: 'Rétablir', role: 'redo', enabled: p.editFlags.canRedo },
@@ -1210,6 +1378,8 @@ function showMainMenu(pos) {
     { label: 'Historique', accelerator: 'Ctrl+H', click: () => createTab('nexa://history/') },
     { label: 'Téléchargements', accelerator: 'Ctrl+J', click: () => showDownloadsMenu() },
     { label: 'Notes et planning', click: () => openNotes() },
+    { label: 'Mots de passe', click: () => createTab('nexa://passwords/') },
+    { label: 'Importer depuis un autre navigateur…', click: () => createTab(IMPORT_URL) },
     { label: 'Extensions', submenu: [
       ...extensionList().map((x) => ({ label: x.name, click: () => showExtensionsMenu(pos) })),
       ...(extensionList().length ? [{ type: 'separator' }] : []),
@@ -1383,6 +1553,7 @@ function sendState(W) {
         loading: a.loading,
         private: a.private,
         bookmarked: isBookmarked(a.url),
+        keys: a.private || !isWeb(a.url) ? 0 : vaultCount(a.url),
         internal: isInternal(a.url),
         blocked: a.blocked,
         trackers: a.trackers || 0,
@@ -1409,16 +1580,21 @@ function suggest(text) {
   const q = String(text || '').toLowerCase();
   if (q.length < 2 || /\s/.test(q)) return null;
   const strip = (u) => u.replace(/^https?:\/\//, '').replace(/^www\./, '');
-  const pool = [
-    ...settings.data.shortcuts.map((s) => s.url),
-    ...bookmarks.data.map((b) => b.url),
-  ];
-  for (let i = history.data.length - 1, n = 0; i >= 0 && n < 1500; i--, n++) pool.push(history.data[i].url);
-  for (const u of pool) {
+  // raccourcis et favoris d'abord, puis le site d'historique le plus visité (historique importé compris)
+  for (const u of [...settings.data.shortcuts.map((s) => s.url), ...bookmarks.data.map((b) => b.url)]) {
     const host = strip(u).split('/')[0];
     if (host.toLowerCase().startsWith(q)) return host;
   }
-  return null;
+  const score = new Map();
+  for (let i = history.data.length - 1, n = 0; i >= 0 && n < 5000; i--, n++) {
+    const h = history.data[i];
+    const host = strip(h.url).split('/')[0];
+    if (!host.toLowerCase().startsWith(q)) continue;
+    score.set(host, (score.get(host) || 0) + (h.n || 1) + (n < 300 ? 2 : 0));
+  }
+  let best = null, top = 0;
+  for (const [host, v] of score) if (v > top || (v === top && host.length < best.length)) { best = host; top = v; }
+  return best;
 }
 
 // ─────────────────────────── Wikipédia (illustrations de l'accueil) ───────────────────────────
@@ -1506,6 +1682,7 @@ function setupIpc() {
       case 'voice': return startAssistant();
       case 'notes': return openNotes(arg);
       case 'image-search': return pickImageAndSearch();
+      case 'keys-menu': return showKeysMenu(arg);
       case 'image-search-clipboard': return searchClipboardImage();
       case 'image-search-data': { const b = toBuf(arg?.buf); if (b) searchImage(b, arg.type); return; }
       case 'address-menu': { const w = win; return addressMenuTemplate(arg || {}).then((t) => { if (!w.isDestroyed()) Menu.buildFromTemplate(t).popup({ window: w }); }); }
@@ -1577,6 +1754,35 @@ function setupIpc() {
         if (w.kind === 'sand') w.kind = 'none';
         settings.data.wallpaper = w; settings.save();
         return true;
+      }
+      case 'import-detect': return isPrivate ? [] : importer.detect({ days: 90 });
+      case 'import-preview': {   // sites les plus visités et extensions, pour l'écran de choix
+        if (isPrivate || !arg?.source) return null;
+        const r = await importer.read(arg.source, arg.dir, { shortcuts: true, extensions: true }, { days: 90 });
+        const installed = new Set(extensionList().map((x) => x.id));
+        return { shortcuts: r.shortcuts || [], extensions: (r.extensions || []).map((x) => ({ ...x, installed: installed.has(x.id) })), errors: r.errors };
+      }
+      case 'import-run': return isPrivate ? null : importRun(arg);
+      case 'import-file': return isPrivate ? null : importFile(arg);
+      case 'import-ext': {   // réinstalle une extension depuis le Chrome Web Store (cochée dans l'assistant)
+        if (isPrivate || !/^[a-p]{32}$/.test(String(arg))) return { ok: false };
+        try { const x = await require('electron-chrome-web-store').installExtension(String(arg), { session: mainSession }); pushState(); return { ok: true, name: x?.name }; }
+        catch (err) { return { ok: false, error: err.message }; }
+      }
+      case 'shortcuts-undo': if (settings.data.shortcutsBeforeImport) { settings.data.shortcuts = settings.data.shortcutsBeforeImport; delete settings.data.shortcutsBeforeImport; settings.save(); } return true;
+      case 'pw-list': {
+        if (isPrivate) return { usable: false, items: [] };
+        return { usable: await vaultUsable(), items: (await vaultRead()).map((x, i) => ({ i, origin: x.origin, host: bareHost(x.origin), username: x.username, time: x.time })) };
+      }
+      case 'pw-reveal': { const x = (await vaultRead())[Number(arg)]; return isPrivate || !x ? null : x.password; }
+      case 'pw-copy': { const x = (await vaultRead())[Number(arg?.i)]; if (isPrivate || !x) return false; await clipboard.writeText(arg.field === 'user' ? x.username : x.password); return true; }
+      case 'pw-delete': { if (isPrivate) return false; const l = await vaultRead(); const i = Number(arg); if (!l[i]) return false; l.splice(i, 1); await vaultWrite(l); pushState(); return true; }
+      case 'pw-delete-all': {
+        if (isPrivate) return false;
+        const { response } = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Tout supprimer', 'Annuler'], defaultId: 1, cancelId: 1, message: 'Supprimer tous les mots de passe enregistrés dans Nexa ?', detail: 'Cette action est définitive.' });
+        if (response !== 0) return false;
+        try { fs.rmSync(VAULT_FILE(), { force: true }); } catch {}
+        vaultIdx = new Map(); pushState(); return true;
       }
       case 'image-search': { const t = wcToTab.get(e.sender.id); return pickImageAndSearch({ tab: t && isHome(t.url) ? t : null, private: isPrivate }); }
       case 'image-search-data': { const t = wcToTab.get(e.sender.id); const b = toBuf(arg?.buf); return b ? searchImage(b, arg.type, { tab: t && isHome(t.url) ? t : null, private: isPrivate }) : false; }
@@ -1767,6 +1973,7 @@ function createWindow(opts = {}) {
       restore.forEach((x, i) => createTab(x.url, { lazy: i !== lastIdx, background: i !== lastIdx, title: x.title, favicon: x.favicon, silent: true }));
       startUrls.forEach((u) => createTab(u, { silent: true }));
       if (!order.length) createTab(HOME_URL, { silent: true });
+      if (freshProfile) maybeOfferImport();
       else if (activeId == null) activateTab(order[order.length - 1]);
     });
     pushDownloads();
@@ -2508,6 +2715,8 @@ const PALETTE_ACTIONS = [
   { id: 'light', title: 'Mode clair pour ce site', icon: 'sun', words: ['theme', 'sombre', 'clair'] },
   { id: 'bookmark', title: 'Ajouter / retirer des favoris', icon: 'star', key: 'Ctrl+D', words: ['favori'] },
   { id: 'copy-url', title: "Copier l'adresse de la page", icon: 'copy', words: ['lien', 'url'] },
+  { id: 'import', title: 'Importer depuis un autre navigateur', icon: 'dl', words: ['import', 'chrome', 'firefox', 'edge', 'brave', 'opera', 'migrer', 'favoris', 'mots de passe'] },
+  { id: 'passwords', title: 'Mots de passe', icon: 'shield', words: ['mot de passe', 'identifiant', 'login', 'password'] },
   { id: 'image-search', title: 'Rechercher une image sur le web', icon: 'lens', words: ['lens', 'google lens', 'image similaire', 'photo', 'inversee', 'reverse'] },
   { id: 'mute', title: "Couper / remettre le son de l'onglet", icon: 'sound', words: ['muet', 'silence', 'volume'] },
   { id: 'mute-others', title: 'Couper le son des autres onglets', icon: 'sound', words: ['muet', 'silence'] },
@@ -2570,7 +2779,7 @@ function paletteData() {
   for (let i = history.data.length - 1; i >= 0 && hist.size < 600; i--) {
     const h = history.data[i];
     const e = hist.get(h.url);
-    if (e) e.n++; else hist.set(h.url, { url: h.url, title: h.title, favicon: h.favicon, n: 1 });
+    if (e) e.n += h.n || 1; else hist.set(h.url, { url: h.url, title: h.title, favicon: h.favicon, n: h.n || 1 });
   }
   return {
     tabs: order.map((id) => tabs.get(id)).map((t) => ({ id: t.id, title: t.title, url: t.url, favicon: t.favicon, active: t.id === activeId })),
@@ -2594,6 +2803,8 @@ function runAction(id) {
     case 'light': return setLightForActive();
     case 'bookmark': return toggleBookmark();
     case 'image-search': return pickImageAndSearch();
+    case 'import': return createTab(IMPORT_URL);
+    case 'passwords': return createTab('nexa://passwords/');
     case 'copy-url': if (tab?.url) { clipboard.writeText(tab.url); toast('Adresse copiée'); sfx('check'); } return;
     case 'mute': return toggleMute(tab);
     case 'mute-others': { let n = 0; for (const t of tabs.values()) if (t.id !== activeId && t.wc && !t.wc.isAudioMuted() && t.audible) { t.wc.setAudioMuted(true); n++; } pushState(); toast(n ? `Son coupé sur ${n} onglet${n > 1 ? 's' : ''}` : 'Aucun autre onglet ne joue de son'); if (n) sfx('off'); return; }
@@ -3304,6 +3515,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!settings.data.nameChosen) { if (settings.data.name === 'Mahé') settings.data.name = ''; settings.data.nameChosen = true; settings.save(); }
     bookmarks = new JsonStore('bookmarks.json', []);
     history = new JsonStore('history.json', []);
+    vaultLoadIndex().catch(() => {});
     wikiCache = new JsonStore('wiki-cache.json', { thumbs: {}, otd: null });
     notes = new JsonStore('notes.json', {
       pages: { 'bloc-notes': { title: 'Bloc-notes', html: '', strokes: [], paper: 'grid', updated: Date.now() } },

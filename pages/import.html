@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Importer dans Nexa</title>
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="import.css">
+</head>
+<body>
+  <main class="page imp">
+    <header class="imp-head">
+      <h1 id="title">Importer dans <em>Nexa</em></h1>
+      <p class="lead">Retrouve tes favoris, tes sites préférés, tes extensions et tes mots de passe en un clic.
+        <span>Tout se passe sur ton ordinateur : rien n'est envoyé sur Internet.</span></p>
+    </header>
+
+    <section id="step-src">
+      <h2 class="sub">1. D'où viens-tu ?</h2>
+      <div id="sources" class="sources"><div class="loading">Recherche des navigateurs installés…</div></div>
+    </section>
+
+    <section id="step-opts" hidden>
+      <h2 class="sub">2. Que veux-tu récupérer ?</h2>
+      <div class="opts">
+        <label class="opt"><input type="checkbox" data-k="bookmarks" checked><i></i>
+          <span><b>Favoris</b><small>Avec leurs dossiers, rangés dans « Importés de … »</small></span><em data-c="bookmarks"></em></label>
+        <label class="opt"><input type="checkbox" data-k="history" checked><i></i>
+          <span><b>Historique des 90 derniers jours</b><small>Pour que la barre d'adresse et Ctrl+K complètent tes sites dès maintenant</small></span><em data-c="history"></em></label>
+        <label class="opt"><input type="checkbox" data-k="shortcuts" checked><i></i>
+          <span><b>Raccourcis de l'accueil</b><small>Tes 8 sites les plus visités remplacent les raccourcis actuels</small>
+            <span id="top" class="top"></span></span><em data-c="shortcuts"></em></label>
+        <label class="opt"><input type="checkbox" data-k="extensions" checked><i></i>
+          <span><b>Extensions</b><small>Réinstallées depuis le Chrome Web Store</small>
+            <span id="exts" class="exts"></span></span><em data-c="extensions"></em></label>
+        <label class="opt"><input type="checkbox" data-k="passwords"><i></i>
+          <span><b>Mots de passe</b><small id="pw-hint">Déchiffrés sur ton PC puis rangés dans un coffre chiffré par le système (lisible seulement par ta session)</small></span><em data-c="passwords"></em></label>
+      </div>
+      <div class="actions">
+        <button id="go" class="btn-main">Importer</button>
+        <button id="skip" class="btn-ghost">Plus tard</button>
+      </div>
+    </section>
+
+    <section id="step-run" hidden>
+      <h2 class="sub" id="run-title">Import en cours…</h2>
+      <ul id="steps" class="steps"></ul>
+      <div class="actions" id="done-actions" hidden>
+        <a class="btn-main" href="nexa://home/" id="to-home">Aller à l'accueil</a>
+        <button id="undo-sc" class="btn-ghost" hidden>Remettre mes anciens raccourcis</button>
+      </div>
+    </section>
+
+    <section class="files">
+      <h2 class="sub">Depuis un fichier</h2>
+      <p>Safari, un autre ordinateur ou un gestionnaire de mots de passe ? Exporte tes données puis importe le fichier ici.</p>
+      <div class="actions">
+        <button class="btn-ghost" id="f-bm">Favoris (fichier HTML)…</button>
+        <button class="btn-ghost" id="f-pw">Mots de passe (fichier CSV)…</button>
+        <a class="btn-ghost link" href="nexa://passwords/">Voir mes mots de passe</a>
+      </div>
+      <p id="f-msg" class="f-msg"></p>
+    </section>
+  </main>
+  <script src="sfx.js"></script>
+  <script src="import.js"></script>
+</body>
+</html>

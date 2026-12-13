@@ -1,6 +1,6 @@
 {
   "name": "nexa",
-  "version": "3.11.0",
+  "version": "3.12.0",
   "description": "Nexa — navigateur web personnel",
   "main": "bootstrap.js",
   "scripts": {
@@ -47,6 +47,7 @@
       "shield.js",
       "platform.js",
       "default-browser.js",
+      "importer.js",
       "preload-actions.js",
       "preload-store.js",
       "voice.ps1",

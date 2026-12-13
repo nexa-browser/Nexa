@@ -9,6 +9,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Favoris</h1>
+      <a class="btn-ghost" href="nexa://import/" style="display:inline-flex;align-items:center">Importer…</a>
       <input id="filter" class="field" placeholder="Rechercher dans les favoris" style="width:300px" autofocus>
     </div>
     <div id="list"></div>
@@ -17,7 +18,7 @@
   <script>
     NexaList({
       source: 'bookmarks',
-      group: false,
+      group: 'folder',
       empty: 'Aucun favori. Clique sur l\'étoile ★ dans la barre d\'adresse (ou Ctrl+D) pour en ajouter.',
       remove: (it) => nexa.call('remove-bookmark', it.url),
     });

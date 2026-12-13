@@ -215,6 +215,9 @@ function renderToolbar() {
 
   $('#private-pill').hidden = !a?.private;
   $('#mic').hidden = !!state.voiceOff;   // assistant vocal coupé depuis l'accueil
+  const keys = $('#keys');
+  keys.hidden = !a?.keys;
+  keys.title = a?.keys > 1 ? `${a.keys} comptes enregistrés pour ce site : choisir lequel remplir` : 'Remplir l\'identifiant et le mot de passe enregistrés pour ce site';
   const star = $('#star');
   star.hidden = !a || a.internal;
   star.classList.toggle('on', !!a?.bookmarked);
@@ -347,6 +350,7 @@ $('#light').onclick = () => { sfx('tap'); api.send('light-toggle'); };
 $('#mic').onclick = () => api.send('voice');
 $('#notes').onclick = () => { sfx('tap'); api.send('notes'); };
 $('#shield').onclick = () => api.send('adblock');
+$('#keys').onclick = (e) => { sfx('tap'); const r = e.currentTarget.getBoundingClientRect(); api.send('keys-menu', { x: r.left, y: r.bottom + 2 }); };
 $('#ext').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('ext-menu', { x: r.left, y: r.bottom + 2 }); };
 $('#vpn').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); api.send('vpn-menu', { x: r.left, y: r.bottom + 2 }); };
 $('#zoom').onclick = () => api.send('zoom-reset');
