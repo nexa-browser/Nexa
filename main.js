@@ -20,6 +20,7 @@ const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const voiceCmd = require('./voice-commands');
 const importer = require('./importer');
+const pageAct = require('./page-actions');
 
 // ─────────────────────────── Constantes ───────────────────────────
 const SEARCH_URL = 'https://search.brave.com/search?q=';
@@ -912,9 +913,9 @@ function zoom(dir, tab = activeTab()) {
 }
 
 // ─────────────────────────── Recherche dans la page ───────────────────────────
-function openFind() {
+function openFind(text) {
   findOpen = true; layout();
-  win.webContents.send('find-open');
+  win.webContents.send('find-open', typeof text === 'string' ? text : null);
   win.webContents.focus();
 }
 function closeFind() {
@@ -2420,10 +2421,20 @@ function openNotes(view = 'notes') {
   return createTab(url);
 }
 
-function addDayNote(text) {
+function addDayNote(text) { appendDayHtml(`<p>• ${escHtml(text)}</p>`); }
+function addPageNote({ title, url, points }) {
+  const d = new Date();
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  let short = url;
+  try { const u = new URL(url); short = u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : ''); } catch {}
+  if (short.length > 70) short = short.slice(0, 69) + '…';
+  appendDayHtml(`<p><b>🔖 ${escHtml(title)}</b> <span style="color:#8e8e93">· ${hm}</span><br><a href="${escHtml(url)}">${escHtml(short)}</a></p>`
+    + (points.length ? `<ul>${points.map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>` : ''));
+}
+function appendDayHtml(html) {
   const k = dayKey(new Date());
   const day = notes.data.days[k] || { html: '', strokes: [], paper: 'lines' };
-  day.html = (day.html || '') + `<p>• ${escHtml(text)}</p>`;
+  day.html = (day.html || '') + html;
   day.updated = Date.now();
   notes.data.days[k] = day;
   notes.save();
@@ -2972,6 +2983,7 @@ function voiceContext() {
     spaces: spacesData().list.map((x) => ({ id: x.id, name: x.name })),
     space: spaceOf(cur),
     switchSpace: (id) => switchSpace(id, { quiet: true }),
+    page: (action, arg) => pageAction(action, arg),
     wiki: (q) => wikiAnswer(q),
     // résumé sans IA : description de la page + premières phrases de l'article
     summarize: async () => {
@@ -3048,6 +3060,11 @@ const PALETTE_ACTIONS = [
   { id: 'light', title: 'Mode clair pour ce site', icon: 'sun', words: ['theme', 'sombre', 'clair'] },
   { id: 'bookmark', title: 'Ajouter / retirer des favoris', icon: 'star', key: 'Ctrl+D', words: ['favori'] },
   { id: 'copy-url', title: "Copier l'adresse de la page", icon: 'copy', words: ['lien', 'url'] },
+  { id: 'reader', title: 'Mode lecture', icon: 'read', sub: 'Juste le texte de l’article, sans distractions', words: ['lecture', 'lecteur', 'nettoyer', 'reader', 'zen', 'article'] },
+  { id: 'page-prices', title: 'Prix de la page', icon: 'search', sub: 'Tous les prix détectés, du moins cher au plus cher', words: ['prix', 'tarif', 'comparer', 'boutique', 'achat'] },
+  { id: 'page-links', title: 'Liens de la page', icon: 'globe', words: ['liens', 'links', 'url'] },
+  { id: 'page-images', title: 'Images de la page', icon: 'cam', words: ['images', 'photos', 'galerie'] },
+  { id: 'page-note', title: 'Enregistrer la page dans mes notes', icon: 'notes', sub: 'Titre, adresse sans traceurs et 3 phrases clés', words: ['notes', 'sauvegarder', 'garder', 'marque page'] },
   { id: 'import', title: 'Importer depuis un autre navigateur', icon: 'dl', words: ['import', 'chrome', 'firefox', 'edge', 'brave', 'opera', 'migrer', 'favoris', 'mots de passe'] },
   { id: 'passwords', title: 'Mots de passe', icon: 'shield', words: ['mot de passe', 'identifiant', 'login', 'password'] },
   { id: 'image-search', title: 'Rechercher une image sur le web', icon: 'lens', words: ['lens', 'google lens', 'image similaire', 'photo', 'inversee', 'reverse'] },
@@ -3139,6 +3156,10 @@ function runAction(id) {
   if (typeof id === 'string' && id.startsWith('space:')) return switchSpace(id.slice(6));
   switch (id) {
     case 'spaces': return openInternal(SPACES_URL);
+    case 'reader': return pageAction('reader', {}).then((r) => { if (r?.noArticle) toast("Pas d'article à afficher en mode lecture ici"); else if (r?.noPage) toast("Pas de page web ici"); });
+    case 'page-prices': case 'page-links': case 'page-images':
+      return pageAction('extract', { kind: id.slice(5) }).then((r) => { if (r?.noPage) toast('Pas de page web ici'); else if (r?.ok && !r.count) toast({ prices: 'Aucun prix sur cette page', links: 'Aucun lien principal sur cette page', images: 'Aucune image sur cette page' }[id.slice(5)]); });
+    case 'page-note': return pageAction('note').then((r) => toast(r?.ok ? 'Page enregistrée dans tes notes du jour' : r?.noPage ? 'Pas de page web ici' : "Impossible d'enregistrer cette page"));
     case 'new-tab': return createTab();
     case 'private-tab': return createTab(HOME_URL, { private: true });
     case 'reopen': { const u = closedTabs.pop(); if (u) createTab(u); return; }
@@ -3209,20 +3230,76 @@ async function screenshotTab() {
 }
 
 // Image dans l'image : la plus grande vidéo de la page passe dans une mini-fenêtre
-async function pictureInPicture() {
+async function pictureInPicture(mode) {
   const tab = activeTab();
-  if (!tab?.wc) return;
-  const r = await tab.wc.executeJavaScript(`(async () => {
-    if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return 'exit'; }
+  if (!tab?.wc) return 'none';
+  const r = await tab.wc.executeJavaScript(`(async (mode) => {
+    if (document.pictureInPictureElement) { if (mode === 'on') return 'already'; await document.exitPictureInPicture(); return 'exit'; }
+    if (mode === 'off') return 'notpip';
     const v = [...document.querySelectorAll('video')].filter((v) => v.readyState > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
     if (!v) return 'none';
     v.disablePictureInPicture = false;
     await v.requestPictureInPicture();
     return 'ok';
-  })()`, true).catch(() => 'fail');
+  })(${JSON.stringify(mode || null)})`, true).catch(() => 'fail');
   if (r === 'none') toast('Aucune vidéo sur cette page');
   else if (r === 'fail') toast("Cette vidéo refuse l'image dans l'image");
-  else sfx('pop');
+  else if (r === 'ok' || r === 'exit') sfx('pop');
+  return r;
+}
+
+// ─────────────────────────── « Hey Nexa » : actions dans la page (page-actions.js) ───────────────────────────
+// Analyse du DOM et règles fixes, dans un monde isolé (les scripts du site ne voient rien).
+const pageRun = (tab, code, gesture = false) => tab.wc.executeJavaScriptInIsolatedWorld(pageAct.WORLD, [{ code }], gesture);
+async function pageAction(action, arg = {}) {
+  const tab = activeTab();
+  if (!tab?.wc || !isWeb(tab.url)) return { ok: false, noPage: true };
+  try {
+    switch (action) {
+      case 'reader': return await pageRun(tab, pageAct.reader(arg.mode));
+      case 'extract': return await pageRun(tab, pageAct.extract(arg.kind), true);
+      case 'video': return await pageRun(tab, pageAct.video(arg.action, { value: arg.value, rel: arg.rel, to: arg.to }), true);
+      case 'pip': return { ok: true, r: await pictureInPicture(arg.mode) };
+      case 'find': return await findForVoice(tab, String(arg.text || '').slice(0, 200));
+      case 'note': return await savePageToNotes(tab);
+      default: return { ok: false };
+    }
+  } catch (e) {
+    if (process.env.NEXA_SMOKE) console.log('PAGEACT ERR', action, e.message);
+    return { ok: false, error: e.message };
+  }
+}
+// Ctrl+F de Nexa, rempli : la barre surligne les occurrences ; on attend le compte final
+function findForVoice(tab, text) {
+  if (!text) return { ok: false };
+  return new Promise((resolve) => {
+    let done = false, tm = null;
+    const on = (_e, r) => { if (r.finalUpdate) finish(r.matches); };
+    const finish = (n) => {
+      if (done) return; done = true; clearTimeout(tm);
+      try { tab.wc?.removeListener('found-in-page', on); } catch {}
+      resolve({ ok: true, count: n });
+    };
+    tab.wc.on('found-in-page', on);
+    tm = setTimeout(() => finish(null), 3000);
+    if (tab.W && tab.W !== cur) useCtx(tab.W);
+    openFind(text);
+  });
+}
+// Titre, adresse sans traceurs et 3 phrases clés → entrée datée du Bloc-notes
+async function savePageToNotes(tab) {
+  const info = await pageRun(tab, pageAct.notePage());
+  if (!info?.url) return { ok: false };
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const url = pageAct.cleanUrl(info.canon && host(info.canon) === host(info.url) ? info.canon : info.url);
+  let points = info.sel ? pageAct.keySentences([info.sel], 3) : pageAct.keySentences([info.desc, ...(info.paras || [])], 3);
+  if (!points.length && info.sel) points = [info.sel.slice(0, 300)];
+  if (!points.length && info.desc) points = [info.desc.slice(0, 300)];
+  const title = String(info.title || host(url) || url).slice(0, 200);
+  addPageNote({ title, url, points });
+  if (process.env.NEXA_SMOKE) console.log('PAGENOTE', JSON.stringify({ title, url, points }));
+  sfx('done');
+  return { ok: true, title, url, points: points.length };
 }
 
 // ───── VPN (Cloudflare WARP, Proton VPN, Tor) ─────
@@ -3971,6 +4048,7 @@ function runSmoke(dir) {
       else if (s === 'wins') { saveCtx(); console.log('WINS', wins.indexOf(cur), JSON.stringify(wins.map((W) => ({ active: tabs.get(W.activeId)?.url, tabs: W.order.map((id) => tabs.get(id)?.url), visible: W.win.isVisible(), views: W.win.contentView.children.length })))); }
       else if (s.startsWith('focus:')) useCtx(wins[Number(s.slice(6))]);
       else if (s === 'pin') togglePin(activeTab());
+      else if (s === 'daynote') console.log('DAYNOTE', JSON.stringify((notes.data.days[dayKey(new Date())]?.html || '').slice(-600)));
       else if (s.startsWith('join:')) joinWindow(activeTab(), wins[Number(s.slice(5))]);
       else if (s === 'restoreall') { for (const W of wins) { W.win.restore(); W.win.showInactive(); } await new Promise((r) => setTimeout(r, 800)); }
       else if (s.startsWith('spacedel:')) console.log('SPACEDEL', await spaceDelete(s.slice(9), false));

@@ -204,7 +204,7 @@ async function handle(text, ctx) {
     return weatherReply(raw.replace(/^(a|à|pour|sur)\s+/i, ''), 0, ctx);
   }
 
-  if (/^(stop|arrete|tais toi|silence|annule|laisse tomber)\b/.test(t) && !/(minuteur|timer|rappel|alarme|chrono)/.test(t)) return { reply: '', silent: true };
+  if (/^(stop|arrete|tais toi|silence|annule|laisse tomber)\b/.test(t) && !/(minuteur|timer|rappel|alarme|chrono|video|mode lecture|lecteur)/.test(t)) return { reply: '', silent: true };
   if (/^(bonjour|salut|coucou|hello|hey|yo)\b/.test(t) && t.split(' ').length <= 3) return { reply: `Salut${name ? ' ' + name : ''} ! Qu'est-ce que je peux faire pour toi ?`, followUp: true };
   if (/^merci/.test(t) && t.split(' ').length <= 4) return { reply: `Avec plaisir${comma}.` };
   if (/(qui es tu|tu es qui|comment tu t'appelles)/.test(t)) return { reply: "Je suis Nexa, ton navigateur. Je peux ouvrir des sites, chercher, lire ton emploi du temps ou prendre des notes." };
@@ -220,6 +220,10 @@ async function handle(text, ctx) {
   if (/(quel jour|quelle date|on est le combien|on est quel jour)/.test(t)) {
     return { reply: `Nous sommes ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.` };
   }
+
+  // ───── Actions dans la page (mode lecture, Ctrl+F, prix/liens/images, vidéo, notes) ─────
+  const pa = await pageCommand(t, raw, ctx);
+  if (pa) return pa;
 
   // ───── Minuteurs ─────
   if (/(minuteur|timer|chrono|compte a rebours|rappel)/.test(t) && /^(annule|arrete|supprime|stoppe|enleve)/.test(t)) {
@@ -408,6 +412,143 @@ async function handle(text, ctx) {
   return { reply: pickOne(["Voici ce que j'ai trouvé sur le web.", "J'ai trouvé ça sur le web.", 'Voilà ce que donne le web.']) };
 }
 
+// ───── Actions dans la page active ─────
+// Règles fixes, du plus précis au plus général ; le texte reçu est déjà normalisé (sans accents ni ponctuation),
+// sauf `raw` (pour garder les accents d'un mot cherché et les décimales d'une vitesse).
+const NO_PAGE = "Il n'y a pas de page web ouverte.";
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+const CUR_WORD = { '€': 'euros', '$': 'dollars', '£': 'livres', CHF: 'francs suisses' };
+function money(v, cur) {
+  const word = CUR_WORD[cur] || cur || 'euros';
+  const int = Math.floor(v), cents = Math.round((v - int) * 100);
+  return cents ? `${int} ${word} ${String(cents).padStart(2, '0')}` : `${int} ${word}`;
+}
+const FRAC = { cinq: 0.5, 'vingt cinq': 0.25, 'soixante quinze': 0.75, deux: 0.2, trois: 0.3, quatre: 0.4, six: 0.6, sept: 0.7, huit: 0.8 };
+function rateFrom(t, raw) {
+  if (/(vitesse normale|normal|1 ?x\b|une fois)$/.test(t) || /remets (la )?vitesse/.test(t)) return { value: 1 };
+  if (/(double vitesse|deux fois plus vite|x ?2\b|\b2 ?x\b|fois deux)/.test(t)) return { value: 2 };
+  if (/(moitie|deux fois plus lent|demi vitesse)/.test(t)) return { value: 0.5 };
+  let m = /(zero|un|deux|trois) virgule (vingt cinq|soixante quinze|\w+)/.exec(t);
+  if (m && FRAC[m[2]] != null) return { value: numWord(m[1]) + FRAC[m[2]] };
+  m = /(\d+(?:[.,]\d+)?)/.exec(raw);
+  if (m) return { value: parseFloat(m[1].replace(',', '.')) };
+  if (/(un|une)( fois)? et (demi|demie)/.test(t)) return { value: 1.5 };
+  if (/(accelere|plus vite)/.test(t)) return { rel: 0.25 };
+  if (/(ralenti|moins vite|plus lent)/.test(t)) return { rel: -0.25 };
+  return null;
+}
+const frNum = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
+
+async function pageCommand(t, raw, ctx) {
+  if (!ctx.page) return null;
+  let m;
+
+  // 1. Mode lecture
+  const readerOff = !/(video|mini)/.test(t) && /((quitte|ferme|sors du|sortir du|enleve|desactive|arrete|coupe|retire) (le |la )?(mode |vue )?(lecture|lecteur)\b|^page normale$|^remets la page( normale| comme avant)?$)/.test(t);
+  const readerOn = !readerOff && (/^(nettoie|nettoyer|epure|epurer|simplifie|simplifier|allege|alleger|rends lisible|range)( moi)? (la |cette |ma )?page/.test(t)
+    || /^((active|mets|passe en|passe|lance|ouvre) (le |la |en )?)?(mode|vue|affichage) (de )?(lecture|lecteur|zen|epure)$/.test(t)
+    || /^(lecture zen|enleve (les |toutes les )?(distractions|pubs et les menus)|cache les distractions)$/.test(t));
+  if (readerOn || readerOff) {
+    const r = await ctx.page('reader', { mode: readerOff ? 'off' : 'on' });
+    if (r?.noPage) return { reply: NO_PAGE };
+    if (readerOff) return { reply: r?.closed ? 'Page normale.' : "Le mode lecture n'est pas activé." };
+    if (r?.already) return { reply: 'Le mode lecture est déjà activé.' };
+    if (r?.ok) return { reply: `Mode lecture. ${plural(r.minutes, 'minute', 'minutes')} de lecture.` };
+    return { reply: "Je ne trouve pas d'article à afficher en mode lecture sur cette page." };
+  }
+
+  // 2. Prix, liens, images de la page (avant la recherche : « montre-moi les prix sur la page »)
+  const kindOf = (w) => (/^(prix|tarifs?)$/.test(w) ? 'prices' : /^liens?$/.test(w) ? 'links' : 'images');
+  m = /^(?:montre|affiche|liste|donne|extrais|extrait|recupere|trouve|vois|voir|sors)(?: moi| nous)?(?: tous| toutes)? (?:les|des|tous les|toutes les) (prix|tarifs|liens|images|photos)(?: (?:de|sur|dans) (?:la|cette) page| du site| de l ?'? ?article| de la boutique| ici)?$/.exec(t)
+    || /^(?:quels sont|quelles sont|ou sont) les (prix|tarifs|liens|images|photos)(?: (?:de|sur|dans) (?:la|cette) page| ici)?$/.exec(t);
+  const kind = m ? kindOf(m[1]) : /^(combien (ca|ça) coute|c ?'? ?est combien|ca coute combien)( ici| sur cette page)?$/.test(t) ? 'prices' : null;
+  if (kind) {
+    const r = await ctx.page('extract', { kind });
+    if (r?.noPage) return { reply: NO_PAGE };
+    if (!r?.ok) return { reply: "Je n'arrive pas à lire cette page." };
+    if (kind === 'prices') {
+      if (!r.count) return { reply: 'Je ne trouve aucun prix sur cette page.' };
+      if (r.count === 1 || r.min === r.max) return { reply: `${r.count === 1 ? 'Un seul prix' : plural(r.count, 'prix', 'prix')} : ${money(r.min, r.cur)}.` };
+      return { reply: `${r.count} prix trouvés, de ${money(r.min, r.cur)} à ${money(r.max, r.cur)}.` };
+    }
+    if (kind === 'links') return { reply: r.count ? `Voici ${plural(r.count, 'lien', 'liens')}.` : 'Je ne trouve aucun lien principal sur cette page.' };
+    return { reply: r.count ? `Voici ${plural(r.count, 'image', 'images')}.` : 'Je ne trouve aucune image sur cette page.' };
+  }
+
+  // 3. Recherche dans la page (Ctrl+F) : surligne et compte
+  m = /^(?:cherche|recherche|trouve|surligne|montre moi|montre|ou est|ou sont|ou se trouve|trouve moi|cherche moi)\s+(?:le mot |les mots |l ?'? ?expression |le terme |le texte )?(.+?)\s+(?:sur|dans) (?:la|cette) page$/.exec(t)
+    || /^(?:ctrl f|control f|controle f)\s+(.+)$/.exec(t)
+    || /^combien de fois (?:y a t il |il y a |on voit |apparait )?(?:le mot )?(.+?)(?: (?:sur|dans) (?:la|cette) page)?(?: apparait)?$/.exec(t);
+  if (m) {
+    // le mot tel qu'il a été dit (avec ses accents), si on le retrouve dans la phrase d'origine
+    const r0 = /(?:cherche|recherche|trouve|surligne|montre|où est|ou est|où sont|ou sont|où se trouve|ou se trouve|ctrl f|control f|contrôle f|combien de fois)(?:[- ]moi)?\s+(?:le mot |les mots |l['’]expression |le terme |le texte |y a-t-il |il y a )?[«"“]?\s*(.+?)\s*[»"”]?\s+(?:sur|dans) (?:la|cette) page\s*[.?!]*$/i.exec(raw)
+      || /(?:ctrl f|control f|contrôle f)\s+[«"“]?\s*(.+?)\s*[»"”]?\s*[.?!]*$/i.exec(raw);
+    const q = (r0 ? r0[1] : m[1]).trim();
+    if (!q) return null;
+    const r = await ctx.page('find', { text: q });
+    if (r?.noPage) return { reply: NO_PAGE };
+    if (r?.count == null) return { reply: `Je cherche « ${q} ».` };
+    if (!r.count) return { reply: `Aucun résultat pour « ${q} » sur cette page.` };
+    return { reply: `${r.count} ${r.count > 1 ? 'résultats trouvés' : 'résultat trouvé'}.` };
+  }
+
+  // 4. Vidéo de la page
+  const vid = /(video|film|clip|stream|live|lecteur)/.test(t);
+  const videoErr = (r) => (r?.noPage ? NO_PAGE : r?.none ? "Il n'y a pas de vidéo sur cette page." : r?.live ? "C'est un direct : impossible d'avancer ou de reculer." : "Je n'arrive pas à contrôler cette vidéo.");
+  if (/(mini ?lecteur|image dans l ?'? ?image|picture in picture|\bpip\b|fenetre flottante|incrustation|petite fenetre)/.test(t)) {
+    const off = /(sors|sortir|ferme|quitte|enleve|desactive|arrete|retire|remets la video|agrandis|reviens)/.test(t);
+    const r = await ctx.page('pip', { mode: off ? 'off' : 'on' });
+    if (r?.noPage) return { reply: NO_PAGE };
+    return { reply: {
+      ok: 'Mini-lecteur activé.', already: 'La vidéo est déjà en mini-lecteur.', exit: 'Mini-lecteur fermé.', notpip: "La vidéo n'est pas en mini-lecteur.",
+      none: "Il n'y a pas de vidéo sur cette page.",
+    }[r?.r] || 'Cette vidéo refuse le mini-lecteur.' };
+  }
+  if (/^((recommence|reprends|relance|remets|redemarre|rejoue) (la |cette )?video (au|du|depuis le) debut|(recommence|reprends|rejoue)( la video)? (du|au|depuis le) debut|recommence la video)$/.test(t)) {
+    const r = await ctx.page('video', { action: 'seek', to: 0 });
+    return { reply: r?.ok ? 'Retour au début.' : videoErr(r) };
+  }
+  const sec = parseDuration(t);
+  if (sec && (/^(avance|recule|reviens|retourne|rembobine|saute|va|passe|rewind)\b/.test(t) || (vid && /(avance|recule|en arriere|plus loin)/.test(t)))) {
+    const back = /^(recule|reviens|retourne|rembobine|rewind)\b|en arriere/.test(t);
+    const r = await ctx.page('video', { action: 'seek', value: back ? -sec : sec });
+    if (!r?.ok) return { reply: videoErr(r) };
+    return { reply: `${back ? 'Je recule' : "J'avance"} de ${ctx.durationText(sec)}.` };
+  }
+  if (/^(rembobine|reviens un peu en arriere|recule un peu)$/.test(t)) {
+    const r = await ctx.page('video', { action: 'seek', value: -10 });
+    return { reply: r?.ok ? 'Je recule de 10 secondes.' : videoErr(r) };
+  }
+  if (!/^(quelle|quel|combien|c ?'? ?est quoi)/.test(t) && (/^((mets|passe|regle|lis|joue|lance) )?(la )?(video |lecture )?(en |a )?(vitesse|x ?\d)/.test(t) || /^(accelere|ralenti)/.test(t) || /(double vitesse|vitesse normale|deux fois plus (vite|lent))/.test(t))) {
+    const rate = rateFrom(t, raw);
+    if (rate) {
+      if (rate.value != null && !(rate.value >= 0.25 && rate.value <= 4)) return { reply: 'Je peux régler la vitesse entre 0,25 et 4.' };
+      const r = await ctx.page('video', { action: 'rate', ...rate });
+      if (!r?.ok) return { reply: videoErr(r) };
+      return { reply: r.rate === 1 ? 'Vitesse normale.' : `Vitesse ${frNum(r.rate)}.` };
+    }
+  }
+  if (/^((mets|met) (la |cette )?video en pause|pause (la |sur la )?video|(arrete|stoppe|fige) (la |cette )?video)$/.test(t)) {
+    const r = await ctx.page('video', { action: 'pause' });
+    return { reply: r?.ok ? 'Vidéo en pause.' : videoErr(r) };
+  }
+  if (/^(reprends|relance|remets|continue|joue|lance|rejoue) (la |cette )?video( en route)?$/.test(t)) {
+    const r = await ctx.page('video', { action: 'play' });
+    return { reply: r?.ok ? "C'est reparti." : videoErr(r) };
+  }
+
+  // 5. Sauvegarder la page dans les notes du jour
+  if (/^(sauvegarde|sauve|enregistre|garde|ajoute|mets|note|epingle|retiens|copie)( moi)? ((cette|la|ce|cet) (page|site|article|lien|video) )?(dans|a|aux|en|sur) (mes |les |mon |le |ma )?(notes|bloc notes|carnet|pense bete)( du jour)?$/.test(t)
+    || /^(note|garde|sauvegarde|enregistre|retiens) (cette|la) page$/.test(t)) {
+    const r = await ctx.page('note');
+    if (r?.noPage) return { reply: NO_PAGE };
+    if (!r?.ok) return { reply: "Je n'ai pas réussi à enregistrer cette page." };
+    const title = r.title.length > 60 ? r.title.slice(0, 57).replace(/\s+\S*$/, '') + '…' : r.title;
+    return { reply: `C'est noté : « ${title} » est dans tes notes du jour.` };
+  }
+  return null;
+}
+
 // ───── PC : volume, luminosité, médias, applis, verrouillage ─────
 function amountIn(t) {
   const m = /(?:a|de|sur)?\s*(\d{1,3}|zero|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quinze|vingt|trente|quarante|cinquante|soixante|cent)\s*(?:%|pour ?cent|pourcent)?(?!\s*(?:min|sec|heure|h\b))/.exec(t);
@@ -510,7 +651,9 @@ function grammar(shortcuts) {
   const phrases = new Set();
   for (const s of sites) { phrases.add(`ouvre ${s}`); phrases.add(`va sur ${s}`); }
   [
-    'passe en mode cours', 'ouvre mon espace travail', 'espace perso', 'nouvel onglet', "ferme l'onglet", 'onglet privé', 'onglet suivant', 'onglet précédent', 'retour', 'page suivante', 'actualise',
+    'passe en mode cours', 'ouvre mon espace travail', 'espace perso', 'nettoie la page', 'mode lecture', 'cherche sur la page',
+    'montre-moi les prix', 'montre-moi les liens', 'montre-moi les images', 'mets la vidéo en mini-lecteur', 'avance de 30 secondes',
+    'recule de 10 secondes', 'vitesse 1,5', 'sauvegarde cette page dans mes notes', 'nouvel onglet', "ferme l'onglet", 'onglet privé', 'onglet suivant', 'onglet précédent', 'retour', 'page suivante', 'actualise',
     'descends', 'monte', 'tout en haut', 'tout en bas', 'zoom avant', 'zoom arrière', 'plein écran',
     'quelle heure est-il', 'quel jour sommes-nous', 'mon prochain cours',
     "quels cours aujourd'hui", 'quels cours demain', 'quels cours après-demain', "j'ai quoi demain", "j'ai quoi aujourd'hui",

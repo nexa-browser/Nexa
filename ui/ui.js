@@ -420,7 +420,12 @@ api.on('downloads', (d) => {
 const findBar = $('#findbar');
 const findInput = $('#find-input');
 let findTimer = null;
-api.on('find-open', () => { findBar.hidden = false; findInput.focus(); findInput.select(); if (findInput.value) doFind(); });
+api.on('find-open', (text) => {
+  findBar.hidden = false;
+  if (typeof text === 'string' && text) findInput.value = text;   // « Hey Nexa, cherche … sur la page »
+  findInput.focus(); findInput.select();
+  if (findInput.value) doFind();
+});
 api.on('find-close', () => { findBar.hidden = true; $('#find-count').textContent = ''; });
 api.on('find-result', (r) => { $('#find-count').textContent = r.total ? `${r.active} sur ${r.total}` : 'Aucun résultat'; });
 function doFind(next = false, forward = true) { api.send('find', { text: findInput.value, next, forward }); if (!findInput.value) $('#find-count').textContent = ''; }
