@@ -177,10 +177,239 @@ function resolveSite(target, shortcuts) {
   return null;
 }
 
+// ───── Aide : ce que l'assistant sait faire, par thème ─────
+const HELP_ALL = "Voici ce que je sais faire : ouvrir des sites et chercher sur le web ; mettre en pause ou relancer la musique et les vidéos, même dans un autre onglet ; gérer tes onglets et tes favoris ; régler le son et la luminosité ; lancer tes applis ; minuteurs, calculs, météo et heure ; lire, résumer ou traduire une page ; tes notes et ton emploi du temps ; le VPN et le mode Performance. Dis par exemple « aide musique » ou « que peux-tu faire avec les onglets ».";
+const HELP = [
+  [/(musique|chanson|morceau|video|media|lecture|youtube|spotify|deezer|son|film|playlist)/, "Pour la musique et les vidéos : « mets pause », « reprends », « chanson suivante », « qu'est-ce qui joue ? », « coupe le son de YouTube », « montre-moi la vidéo », « avance de 30 secondes », « vitesse 1,5 », « mini-lecteur ». Ça marche même si l'onglet n'est pas affiché."],
+  [/(onglet|fenetre|favori|historique|telechargement)/, "Pour les onglets : « nouvel onglet », « ferme l'onglet », « rouvre l'onglet fermé », « va sur l'onglet GitHub », « duplique l'onglet », « épingle l'onglet », « combien d'onglets ? », « ferme les autres onglets ». Et aussi « ajoute aux favoris », « ouvre l'historique », « ouvre mes téléchargements »."],
+  [/(page|site|article|tradu|lire|resum|texte|zoom|sombre|clair|capture|lien)/, "Dans une page : « lis la page », « résume la page », « traduis la page », « nettoie la page », « cherche … sur la page », « montre-moi les prix », « mode sombre », « zoom avant », « capture d'écran », « copie le lien », « c'est quoi ce site ? »."],
+  [/(pc|ordi|ordinateur|volume|luminosite|ecran|appli|logiciel|jeu|batterie|veille)/, "Pour ton PC : « monte le son », « volume à 40 % », « baisse la luminosité », « lance Discord », « ouvre la calculatrice », « batterie ? », « verrouille le PC », « mets le PC en veille »."],
+  [/(minuteur|timer|rappel|calcul|meteo|heure|date|jour|hasard|\bde\b|pile|outil)/, "Au quotidien : « minuteur 10 minutes », « rappelle-moi dans une heure », « combien font 12 fois 8 », « météo à Lyon », « quelle heure est-il ? », « combien de jours avant Noël ? », « pile ou face », « lance un dé », « choisis un nombre entre 1 et 50 »."],
+  [/(note|cours|emploi du temps|planning|agenda|ecole)/, "Pour t'organiser : « note que … », « ouvre mes notes », « mon prochain cours », « quels cours demain ? », « ouvre le planning », « sauvegarde cette page dans mes notes »."],
+  [/(memoire|ram|performance|vpn|tor|prive|securite|confidentialite|espace|scinde|navigateur)/, "Pour le navigateur : « combien de mémoire ? », « libère la mémoire », « active le mode Performance », « active le VPN », « passe par Tor », « onglet privé », « passe en mode Cours », « écran scindé »."],
+];
+// « Tu sais faire X ? » → oui avec un exemple, ou non
+const CAN = [
+  [/(envoie|envoyer|mail|message|sms|appel|appeler|telephon|whatsapp)/, "Non, je ne peux pas envoyer de messages ni passer d'appels. Je peux t'ouvrir Gmail ou Discord."],
+  [/(achat|acheter|commande|payer|paie|reserv)/, "Non, je ne fais ni achats ni réservations. Je peux t'ouvrir le site, et tu gardes la main."],
+  [/(discuter|parler|conversation|\bia\b|intelligence|reflechir|ecrire un|rediger|dessiner|chatgpt)/, "Pas vraiment : je ne suis pas une IA qui converse ou rédige. Je comprends des commandes précises, et pour le reste je cherche sur le web."],
+  [/(pause|musique|chanson|video|youtube|spotify|morceau|son de)/, "Oui : dis « mets pause », « reprends » ou « chanson suivante », même si la musique joue dans un autre onglet."],
+  [/tradu/, "Oui : « traduis la page », ou sélectionne un passage et dis « traduis la sélection ». Tout se fait sur ton PC."],
+  [/resum/, "Oui : dis « résume la page »."],
+  [/(lire|\blis\b|voix haute)/, "Oui : dis « lis la page », ou « lis la sélection »."],
+  [/onglet/, "Oui : ouvrir, fermer, rouvrir, dupliquer, épingler ou retrouver un onglet. Dis « aide onglets » pour les phrases."],
+  [/(volume|le son)/, "Oui : « monte le son », « baisse le son », « volume à 30 % » ou « coupe le son »."],
+  [/luminosit/, "Oui : « baisse la luminosité » ou « luminosité à 70 % »."],
+  [/(appli|logiciel|programme|jeu|steam|discord)/, "Oui : dis « lance » suivi du nom de l'application, par exemple « lance Discord »."],
+  [/(minuteur|timer|alarme|reveil|rappel|chrono)/, "Oui : « minuteur 5 minutes » ou « rappelle-moi dans 20 minutes »."],
+  [/calcul/, "Oui : « combien font 15 fois 12 » ou « 20 % de 80 »."],
+  [/meteo/, "Oui : « quelle est la météo ? » ou « météo à Paris demain »."],
+  [/(note|cours|emploi du temps|planning)/, "Oui : « note que … », « mon prochain cours » ou « ouvre le planning »."],
+  [/(vpn|\btor\b|\bip\b)/, "Oui : « active le VPN », « passe par Tor » ou « coupe le VPN »."],
+  [/(memoire|\bram\b|performance)/, "Oui : « combien de mémoire ? », « libère la mémoire » ou « active le mode Performance »."],
+  [/(cherch|recherch|google|web|internet)/, "Oui : « cherche » suivi de ce que tu veux, ou « mets … sur YouTube »."],
+  [/(capture|screenshot)/, "Oui : dis « fais une capture d'écran »."],
+  [/favori/, "Oui : « ajoute aux favoris » ou « ouvre mes favoris »."],
+  [/(zoom|sombre|clair|plein ecran)/, "Oui : « zoom avant », « mode sombre » ou « plein écran »."],
+  [/(blague|rire|drole)/, "Oui : dis « raconte-moi une blague »."],
+  [/(hasard|\bdes?\b|pile|choisi)/, "Oui : « pile ou face », « lance un dé » ou « choisis entre pizza et sushis »."],
+];
+// Infinitif → impératif (« tu peux mettre pause » → « mets pause »)
+const INF = { ouvrir: 'ouvre', mettre: 'mets', remettre: 'remets', baisser: 'baisse', monter: 'monte', augmenter: 'augmente', diminuer: 'diminue', fermer: 'ferme', lancer: 'lance', relancer: 'relance', reprendre: 'reprends', arreter: 'arrete', couper: 'coupe', chercher: 'cherche', rechercher: 'recherche', lire: 'lis', traduire: 'traduis', passer: 'passe', aller: 'va', faire: 'fais', afficher: 'affiche', montrer: 'montre', activer: 'active', desactiver: 'desactive', jouer: 'joue', avancer: 'avance', reculer: 'recule', enregistrer: 'enregistre', sauvegarder: 'sauvegarde', noter: 'note', recharger: 'recharge', actualiser: 'actualise', retourner: 'retourne', revenir: 'reviens', endormir: 'endors', liberer: 'libere', copier: 'copie', epingler: 'epingle', dupliquer: 'duplique', rouvrir: 'rouvre', resumer: 'resume', nettoyer: 'nettoie', agrandir: 'agrandis', zoomer: 'zoome', descendre: 'descends', ajouter: 'ajoute', continuer: 'continue', raconter: 'raconte', donner: 'donne', dire: 'dis', choisir: 'choisis', verrouiller: 'verrouille', regler: 'regle' };
+
+const MEDIA_SITE = /\b(youtube music|youtube|you tube|spotify|deezer|twitch|soundcloud|netflix|prime video|disney|apple music|dailymotion|vimeo)\b/;
+const MEDIA_OBJ = /\b(musique|chanson|son|video|lecture|morceau|film|serie|episode|playlist|radio|podcast|clip|live|stream)\b/;
+async function mediaCommand(t, ctx) {
+  if (!ctx.media) return null;
+  const site = (MEDIA_SITE.exec(t) || [])[1]?.replace(/\s+/g, '') || '';
+  const label = site ? { youtubemusic: 'YouTube Music', youtube: 'YouTube', spotify: 'Spotify', deezer: 'Deezer', twitch: 'Twitch', soundcloud: 'SoundCloud', netflix: 'Netflix', primevideo: 'Prime Video', disney: 'Disney+', applemusic: 'Apple Music', dailymotion: 'Dailymotion', vimeo: 'Vimeo' }[site] || site : '';
+  const key = site === 'youtubemusic' ? 'music.youtube' : site;
+  const named = !!site || MEDIA_OBJ.test(t);
+  const where = (r) => (r.title && r.title !== r.name ? ` : ${r.title}` : '');
+
+  // Qu'est-ce qui joue ?
+  if (/(qu ?'? ?est ce qui (joue|passe|tourne)|c ?'? ?est quoi (cette|la|ce) (musique|chanson|son|morceau|titre|video)|quelle est (cette|la) (musique|chanson)|quel est ce (morceau|titre|son)|qui chante|quelle (musique|chanson) (joue|passe|c ?'? ?est)|c ?'? ?est quelle (musique|chanson)|ca joue quoi|ce qui joue)/.test(t)) {
+    const r = await ctx.media('what');
+    return { reply: r.ok ? `Sur ${r.name}${where(r) || ' : une vidéo'}.${r.muted ? ' Le son de cet onglet est coupé.' : ''}` : 'Rien ne joue dans Nexa en ce moment.' };
+  }
+  // Son d'un onglet (pas celui du PC)
+  if ((/^(coupe|mute|enleve|desactive|eteins) (le )?son (de|du|des|sur) /.test(t) || /^(mets|met) (.+ )?en sourdine/.test(t)) && !/(pc|ordi|ordinateur)/.test(t)) {
+    if (/(autres onglets|tous les onglets sauf)/.test(t)) { ctx.action('mute-others'); return { reply: '', silent: true }; }
+    if (/(cet onglet|l ?'? ?onglet|la page|ce site)$/.test(t)) { ctx.action('mute'); return { reply: '', silent: true }; }
+    const r = await ctx.media('mute', key);
+    return { reply: r.ok ? `Son coupé sur ${r.count > 1 ? r.count + ' onglets' : r.name}.` : site ? `Rien ne joue sur ${label}.` : 'Aucun onglet ne fait de bruit.' };
+  }
+  if (/^(remets|reactive|rallume|retablis|active) (le )?son (de|du|des|sur) /.test(t) && !/(pc|ordi|ordinateur)/.test(t)) {
+    const r = await ctx.media('unmute', key);
+    return { reply: r.ok ? `Le son revient sur ${r.count > 1 ? r.count + ' onglets' : r.name}.` : "Aucun onglet n'a le son coupé." };
+  }
+  // Montre-moi la vidéo / retourne sur la musique
+  if (/^(montre|affiche|ramene|retourne|reviens|va|vas)( moi)? (sur |a |vers )?(la |le |l ?'? ?onglet (de |du |de la )?)?(musique|video|chanson|morceau|ce qui joue)$/.test(t)) {
+    const r = await ctx.media('show', key);
+    return { reply: r.ok ? '' : 'Rien ne joue dans Nexa en ce moment.', silent: r.ok };
+  }
+  // Suivant / précédent
+  const nextQ = /((musique|chanson|morceau|piste|titre|video|son) (suivante?|d ?'? ?apres)|^(passe|saute|zappe)( a la suivante| (la|cette) (chanson|musique|video)| ce (morceau|titre|son))$|^(a la )?suivante$)/.test(t);
+  const prevQ = /((musique|chanson|morceau|piste|titre|video|son) (precedente?|d ?'? ?avant)|^(a la )?precedente$)/.test(t);
+  const bare = /^(suivant|precedent)$/.test(t);
+  if (nextQ || prevQ || bare) {
+    const dir = (nextQ || t === 'suivant') ? 'next' : 'prev';
+    const r = await ctx.media(dir, key);
+    if (r.ok) return { reply: '', silent: true, done: dir };
+    if (bare && r.none) return null;   // « suivant » tout seul : page suivante s'il n'y a rien à écouter
+    await ctx.pc?.('media', dir === 'next' ? 'suivant' : 'precedent');
+    return { reply: '', silent: true, done: dir };
+  }
+  // Pause
+  const pauseQ = (/(^| )pause( |$)/.test(t) && !/(fais une pause|faire une pause|pause cafe|pause dej)/.test(t))
+    || /^(arrete|stoppe|stop|coupe|fige|suspends|interromps) (la |le |cette |ce |ta |ma )?(musique|chanson|video|lecture|morceau|film|son de|playlist|radio|podcast|youtube|spotify|deezer|netflix|twitch|soundcloud)/.test(t);
+  if (pauseQ && !/(minuteur|timer|chrono)/.test(t)) {
+    const r = await ctx.media('pause', key);
+    if (r.ok) return { reply: r.count > 1 ? `J'ai mis en pause ${r.count} onglets.` : `${r.name} en pause.` };
+    if (site) return { reply: `Rien ne joue sur ${label}.` };
+    if (/\b(video|film|serie|episode|clip|live|stream)\b/.test(t)) return { reply: 'Aucune vidéo ne joue dans Nexa.' };
+    await ctx.pc?.('media', 'pause');   // rien dans Nexa : touche multimédia (Spotify, VLC…)
+    return { reply: '', silent: true, done: 'pause' };
+  }
+  // Reprendre
+  const playQ = /^(reprends|reprend|relance|remets|remet|continue|rejoue|joue|lance|redemarre|play|lecture|repars|reprendre)\b/.test(t);
+  const genericPlay = /^(reprends|reprend|relance|continue|play|lecture|rejoue|repars|joue|remets|remet)( (la |le )?lecture| (la |le )?(musique|chanson|video|morceau|son))?$/.test(t);
+  if (playQ && !/(debut|depuis|a zero|vitesse|x ?\d|le son$|son (de|du|des|sur))/.test(t) && (named || genericPlay)) {
+    if (/^(joue|lance)\b/.test(t) && !MEDIA_OBJ.test(t)) return null;   // « lance YouTube » : ouvre le site
+    // « joue Daft Punk sur YouTube » : une recherche, pas une reprise (il reste d'autres mots)
+    const rest = t.replace(/^\S+/, '').replace(MEDIA_SITE, ' ').replace(new RegExp(MEDIA_OBJ.source, 'g'), ' ')
+      .replace(/\b(la|le|les|l|ma|ta|mon|ton|cette|ce|sur|de|du|des|dans|en|route|lecture|moi|onglet|stp|svp)\b|'/g, ' ').trim();
+    if (rest) return null;
+    const r = await ctx.media('play', key);
+    if (r.woke) return { reply: `L'onglet ${r.name} dormait : je te l'affiche, la lecture repart d'un clic.` };
+    if (r.ok) return { reply: r.count > 1 ? `C'est reparti sur ${r.count} onglets.` : `C'est reparti sur ${r.name}.` };
+    if (r.already) return { reply: 'Ça joue déjà.' };
+    if (r.noSite) return /^(relance|reprends|reprend|continue|remets)/.test(t) ? { reply: `${label} n'est pas ouvert. Dis « ouvre ${label} ».` } : null;
+    if (site) return { reply: `Je ne trouve rien à relancer sur ${label}.` };
+    await ctx.pc?.('media', 'pause');   // rien dans Nexa : touche multimédia (Spotify, VLC…)
+    return { reply: '', silent: true, done: 'play' };
+  }
+  return null;
+}
+
+// ───── Onglets, favoris, mémoire, page actuelle ─────
+const go = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' Go' : Math.round(mb) + ' Mo');
+async function browserCommand(t, ctx) {
+  if (!ctx.tabInfo) return null;
+  let m;
+  if (/combien (d ?'? ?|de )?onglets/.test(t) || /(nombre|liste) (d ?'? ?|de )onglets/.test(t)) {
+    const i = ctx.tabInfo();
+    return { reply: `Tu as ${plural(i.count, 'onglet ouvert', 'onglets ouverts')}${i.asleep ? `, dont ${i.asleep} endormi${i.asleep > 1 ? 's' : ''}` : ''}${i.audible ? `, et ${i.audible} qui joue${i.audible > 1 ? 'nt' : ''} du son` : ''}.` };
+  }
+  if ((m = /^(?:va|vas|passe|bascule|retourne|reviens|ramene moi|montre moi|affiche|ouvre)(?: moi)? (?:sur |a |dans |vers )?(?:l ?'? ?onglet|mon onglet|le onglet)(?: de| du| des| d ?'?)? (.+)$/.exec(t))) {
+    const r = ctx.goTab(m[1].replace(/^(la|le|les) /, ''));
+    return { reply: r ? '' : `Je ne trouve pas d'onglet « ${m[1]} ».`, silent: !!r };
+  }
+  if ((m = /^(?:retourne|reviens|repasse) (?:sur|a|vers) (.+)$/.exec(t)) && !/(page|arriere|accueil|debut|haut|bas)/.test(m[1])) {
+    const r = ctx.goTab(m[1].replace(/^(la|le|les) /, ''));
+    if (r) return { reply: '', silent: true };
+  }
+  if (/^(rouvre|reouvre|restaure|ramene|recupere)( moi)? (le |l ?'? ?|mon |la )?(dernier )?(onglet|page)( ferme)?/.test(t) || /onglet que j ?'? ?ai ferme/.test(t)) {
+    if (!ctx.tabInfo().closed) return { reply: "Je n'ai aucun onglet fermé à rouvrir." };
+    ctx.action('reopen'); return { reply: '', silent: true };
+  }
+  if (/^(relance|recharge|rafraichis|rafraichi|actualise) (la |cette )?(page|onglet)$/.test(t)) { ctx.reload(); return { reply: '', silent: true }; }
+  if (/^duplique (l ?'? ?|cet |cette |la )?(onglet|page)/.test(t)) { ctx.action('duplicate'); return { reply: '', silent: true }; }
+  if (/^(epingle|detache|desepingle) (l ?'? ?|cet |cette )?(onglet|page)/.test(t)) {
+    const r = ctx.pin(); return { reply: r ? (r.pinned ? 'Onglet épinglé.' : 'Onglet détaché.') : NO_PAGE };
+  }
+  if (/^ferme (tous )?les (autres )?onglets/.test(t)) {
+    const n = ctx.tabInfo().count - 1;
+    if (n <= 0) return { reply: "Il n'y a pas d'autre onglet." };
+    pending = 'close-others';
+    return { reply: `Je ferme ${n > 1 ? `les ${n} autres onglets` : "l'autre onglet"} ? Dis oui pour confirmer.`, followUp: true };
+  }
+  // Favoris
+  if (/(ajoute|mets|enregistre|garde|marque)( moi)?( cette page| ce site| la page| le site| ca)? (aux|dans les|dans mes|en|dans) favoris|^(favori|mets en favori)/.test(t)) {
+    const i = ctx.tabInfo(); if (!i.url) return { reply: NO_PAGE };
+    if (i.bookmarked) return { reply: 'Cette page est déjà dans tes favoris.' };
+    ctx.action('bookmark'); return { reply: 'Ajouté aux favoris.' };
+  }
+  if (/(retire|enleve|supprime)( cette page| ce site| la page)? (des|de mes) favoris/.test(t)) {
+    const i = ctx.tabInfo(); if (!i.bookmarked) return { reply: "Cette page n'est pas dans tes favoris." };
+    ctx.action('bookmark'); return { reply: 'Retiré des favoris.' };
+  }
+  if ((m = /^(?:ouvre|affiche|montre|va dans|va sur)(?: moi)? (?:mes |les |l ?'? ?|mon )?(favoris|historique|telechargements|mots de passe)$/.exec(t))) {
+    ctx.action({ favoris: 'bookmarks', historique: 'history', telechargements: 'downloads', 'mots de passe': 'passwords' }[m[1]]);
+    return { reply: '', silent: true };
+  }
+  if (/^copie (l ?'? ?adresse|le lien|l ?'? ?url)( de (la|cette) page| du site| de la page)?$/.test(t)) {
+    if (!ctx.tabInfo().url) return { reply: NO_PAGE };
+    ctx.action('copy-url'); return { reply: '', silent: true };
+  }
+  if (/(capture d ?'? ?ecran|screenshot|fais une capture|capture (la|cette) page|prends une capture)/.test(t)) { ctx.action('shot'); return { reply: '', silent: true }; }
+  if (/(c ?'? ?est quoi (cette page|ce site)|sur quel site|je suis ou|ou suis je|quel est ce site|c ?'? ?est quel site|quelle est cette page|le titre de la page)/.test(t)) {
+    const i = ctx.tabInfo();
+    return { reply: i.url ? `Tu es sur ${i.host}${i.title ? ` : « ${i.title.slice(0, 90)} »` : ''}.` : "Tu es sur l'accueil de Nexa." };
+  }
+  // Mémoire et mode Performance
+  if (/(mode performance|mode economie|mode eco\b|mode leger)/.test(t)) {
+    const off = /(desactive|coupe|arrete|enleve|quitte|sors|eteins|retire)/.test(t);
+    const r = await ctx.perf(!off);
+    return { reply: r.perf ? `Mode Performance activé${r.freed > 20 ? ` : ${go(r.freed)} libérés` : ''}. L'assistant vocal se coupe pour économiser la mémoire.` : 'Mode Performance désactivé.' };
+  }
+  if (/(combien de (memoire|ram)|quelle quantite de (memoire|ram)|tu (consommes|utilises|prends) combien|memoire (utilisee|consommee)|consommation de (memoire|ram))/.test(t)) {
+    const r = await ctx.memory();
+    return { reply: `Nexa utilise ${go(r.usedMB)} de mémoire${r.perf ? ', en mode Performance' : ''}.` };
+  }
+  if (/^(libere|vide|nettoie|allege|soulage)( moi)? (la |de la )?(memoire|ram)|^endors (les )?onglets|^(mets|met) les onglets en veille/.test(t)) {
+    ctx.action('memory'); return { reply: '', silent: true };
+  }
+  return null;
+}
+
+// ───── Petits outils : hasard, compte à rebours de fêtes, semaine ─────
+const DAY_MS = 86400000;
+function daysUntil(month, day) {
+  const now = new Date(); const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let d = new Date(now.getFullYear(), month, day); if (d < today) d = new Date(now.getFullYear() + 1, month, day);
+  return Math.round((d - today) / DAY_MS);
+}
+function toolCommand(t) {
+  let m;
+  if (/pile ou face/.test(t)) return { reply: Math.random() < 0.5 ? 'Pile !' : 'Face !' };
+  if ((m = /(?:lance|jette|tire|roule)(?: moi)? (?:un |le |les |deux |2 )?(?:de|des)(?: a (\d+) faces)?$/.exec(t)) || /^(un )?de$/.test(t)) {
+    const f = Math.min(1000, Math.max(2, Number(m?.[1]) || 6));
+    if (/(deux|2) des/.test(t)) { const a = 1 + Math.floor(Math.random() * f), b = 1 + Math.floor(Math.random() * f); return { reply: `${a} et ${b}, total ${a + b}.` }; }
+    return { reply: `${1 + Math.floor(Math.random() * f)} !` };
+  }
+  if ((m = /(?:nombre|chiffre)(?: au hasard| aleatoire)? entre (\w+) et (\w+)/.exec(t))) {
+    let a = numWord(m[1]), b = numWord(m[2]); if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+    if (a > b) [a, b] = [b, a];
+    return { reply: `${a + Math.floor(Math.random() * (b - a + 1))} !` };
+  }
+  if ((m = /^(?:choisis|choisi|decide|tranche)(?: pour moi)?(?: entre)? (.+?) (?:et|ou) (.+)$/.exec(t))) {
+    return { reply: `Je dirais ${pickOne([m[1], m[2]])}.` };
+  }
+  if (/(combien de (jours|temps)|dans combien de (jours|temps)|c ?'? ?est quand)/.test(t)) {
+    const ev = [[/noel/, 11, 25, 'Noël'], [/(nouvel an|jour de l ?'? ?an|1er janvier|premier janvier)/, 0, 1, 'le Nouvel An'], [/saint valentin/, 1, 14, 'la Saint-Valentin'], [/halloween/, 9, 31, 'Halloween'], [/(14 juillet|fete nationale)/, 6, 14, 'le 14 Juillet'], [/fete de la musique/, 5, 21, 'la Fête de la musique']].find(([re]) => re.test(t));
+    if (ev) { const n = daysUntil(ev[1], ev[2]); return { reply: n === 0 ? `C'est aujourd'hui, ${ev[3]} !` : `Encore ${plural(n, 'jour', 'jours')} avant ${ev[3]}.` }; }
+  }
+  if (/(quel jour (sera|on sera|serons nous) demain|on sera quel jour demain|demain c ?'? ?est quel jour|demain on est quel jour)/.test(t)) {
+    const d = new Date(Date.now() + DAY_MS); return { reply: `Demain, on sera ${DAY_NAMES[d.getDay()]} ${d.getDate()} ${d.toLocaleDateString('fr-FR', { month: 'long' })}.` };
+  }
+  if (/(quelle semaine|numero de (la )?semaine|on est (en|a) quelle semaine)/.test(t)) {
+    const d = new Date(); const u = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = u.getUTCDay() || 7; u.setUTCDate(u.getUTCDate() + 4 - day);
+    const w = Math.ceil(((u - Date.UTC(u.getUTCFullYear(), 0, 1)) / DAY_MS + 1) / 7); return { reply: `On est en semaine ${w}.` };
+  }
+  return null;
+}
+
+let lastReply = '';
 /**
  * Interprète une phrase et agit via `ctx`. Renvoie { reply, silent? } (promesse possible).
  */
 async function handle(text, ctx) {
+  const r = await handleInner(text, ctx);
+  if (r?.reply) lastReply = r.reply;
+  return r;
+}
+async function handleInner(text, ctx) {
   let raw = String(text || '').trim();
   let t = norm(raw);
   if (!t) return { reply: "Je n'ai rien entendu. Réessaie ?" };
@@ -200,18 +429,45 @@ async function handle(text, ctx) {
     if (/^(oui|ouais|vas y|ok|d'accord|confirme|go)/.test(t)) { setTimeout(() => ctx.pc?.('sleep'), 1800); return { reply: 'Bonne pause ! Je mets le PC en veille.' }; }
     return { reply: "D'accord, je ne fais rien." };
   }
+  if (wasPending === 'close-others') {
+    if (/^(oui|ouais|vas y|ok|d'accord|confirme|go|ferme les)/.test(t)) { ctx.action?.('close-others'); return { reply: '', silent: true }; }
+    return { reply: "D'accord, je les garde." };
+  }
   if (wasPending === 'weather' && t.split(' ').length <= 4 && !/^(non|laisse|annule|rien)/.test(t)) {
     return weatherReply(raw.replace(/^(a|à|pour|sur)\s+/i, ''), 0, ctx);
   }
 
-  if (/^(stop|arrete|tais toi|silence|annule|laisse tomber)\b/.test(t) && !/(minuteur|timer|rappel|alarme|chrono|video|mode lecture|lecteur|traduction)/.test(t)) return { reply: '', silent: true };
+  if (/^(stop|arrete|tais toi|silence|annule|laisse tomber)\b/.test(t) && !/(minuteur|timer|rappel|alarme|chrono|video|mode lecture|lecteur|traduction|musique|chanson|morceau|lecture|son de|youtube|spotify|deezer|netflix|twitch|soundcloud|film|playlist|radio|podcast)/.test(t)) return { reply: '', silent: true };
   if (/^(bonjour|salut|coucou|hello|hey|yo)\b/.test(t) && t.split(' ').length <= 3) return { reply: `Salut${name ? ' ' + name : ''} ! Qu'est-ce que je peux faire pour toi ?`, followUp: true };
   if (/^merci/.test(t) && t.split(' ').length <= 4) return { reply: `Avec plaisir${comma}.` };
   if (/(qui es tu|tu es qui|comment tu t'appelles)/.test(t)) return { reply: "Je suis Nexa, ton navigateur. Je peux ouvrir des sites, chercher, lire ton emploi du temps ou prendre des notes." };
-  if (/(que sais tu faire|qu'est ce que tu sais faire|aide moi|tu peux faire quoi)/.test(t)) {
-    return { reply: "Plein de choses ! Ouvrir n'importe quel site, régler le son ou la luminosité, mettre la musique en pause, lancer une appli, un minuteur, te donner la météo, tes cours, résumer une page… ou simplement discuter." };
+  // Aide par thème : « aide musique », « que peux-tu faire avec les onglets », « quelles commandes pour le PC »
+  if ((m = /^(?:aide|help|commandes?|quelles (?:sont les )?commandes|qu ?'? ?est ce que (?:tu peux|je peux) (?:faire|dire)|que (?:peux|sais) tu faire|tu (?:peux|sais) faire quoi|qu ?'? ?est ce que tu sais faire|que puis je (?:faire|dire))\s*(?:(?:pour|avec|sur|dans|de|du|des|en|a propos de?)\s+(?:la |le |les |l ?'? ?|ma |mes |ton |ta |tes )?)?(.*)$/.exec(t)) && !/^aide moi a /.test(t)) {
+    const topic = m[1].trim();
+    const h = topic && HELP.find(([re]) => re.test(topic));
+    if (h) return { reply: h[1] };
+    if (!topic || /^(d ?'? ?autre|encore|plus|d ?'? ?autres choses|toi|moi)$/.test(topic)) return { reply: HELP_ALL };
   }
+  if (/(que sais tu faire|qu ?'? ?est ce que tu sais faire|aide moi$|tu peux faire quoi|tu sais faire quoi|tu sers a quoi|a quoi tu sers|qu ?'? ?est ce que tu peux faire|de quoi es tu capable|quelles sont tes fonctions|tes capacites)/.test(t)) return { reply: HELP_ALL };
+  // « Tu sais faire X ? » / « Est-ce que tu es capable de X ? »
+  if ((m = /^(?:est ce que )?(?:tu sais|sais tu|t ?'? ?es capable de|tu es capable de|es tu capable de|tu arrives a|tu as la possibilite de)(?: faire)? (.+)$/.exec(t))) {
+    const c = CAN.find(([re]) => re.test(m[1]));
+    return { reply: c ? c[1] : "Je ne crois pas savoir faire ça. Dis « qu'est-ce que tu sais faire » pour la liste." };
+  }
+  if (/(tu es (une|un) (ia|intelligence artificielle|robot|chatgpt)|es tu (une|un) (ia|intelligence artificielle|robot)|t ?'? ?es (une|un) (ia|robot))/.test(t)) {
+    return { reply: "Pas vraiment. Je t'écoute et je te réponds avec des modèles qui tournent sur ton PC, mais je comprends des commandes précises, pas une conversation libre. Rien de ce que tu dis ne part sur Internet." };
+  }
+  if (/^(comment (ca|tu) vas?|ca va|tu vas bien|la forme)$/.test(t)) return { reply: pickOne(['Très bien, merci ! Et toi ?', 'Toujours prêt à t’aider.', 'Ça roule ! Qu’est-ce que je peux faire pour toi ?']), followUp: true };
+  if (/(qui t ?'? ?a (cree|fait|programme|code)|qui est ton createur)/.test(t)) return { reply: 'Je fais partie de Nexa, ton navigateur. Tout tourne sur ton ordinateur.' };
+  if (/^(repete|repetes|redis|redis le|tu peux repeter|peux tu repeter|qu ?'? ?est ce que tu as dit|t ?'? ?as dit quoi|pardon|quoi)$/.test(t)) return { reply: lastReply || "Je n'ai encore rien dit." };
+  // Politesse : « tu peux mettre pause s'il te plaît » → « mets pause »
+  t = t.replace(/\s+(s ?'? ?il te plait|s ?'? ?il vous plait|stp|svp|merci|please)$/, '');
+  const polite = /^(?:est ce que tu (?:peux|pourrais|veux bien)|tu (?:peux|pourrais|veux bien)|peux tu|pourrais tu|veux tu|je veux que tu|j ?'? ?aimerais que tu|je voudrais que tu)\s+(?:me |m ?'? ?)?(.+)$/.exec(t);
+  if (polite) { const w = polite[1].split(' '); t = [INF[w[0]] || w[0], ...w.slice(1)].join(' '); }
+  t = t.replace(/^(?:dis|donne)(?: moi)? l ?'? ?heure$/, 'quelle heure').replace(/^(?:dis|donne)(?: moi)? (?:la date|quel jour on est|le jour)$/, 'quel jour');
   if (/blague/.test(t)) return { reply: JOKES[Math.floor(Math.random() * JOKES.length)] };
+  const tool = toolCommand(t);
+  if (tool) return tool;
 
   if (/quelle heure/.test(t)) {
     const d = new Date();
@@ -242,6 +498,12 @@ async function handle(text, ctx) {
       return { reply: r.shown ? 'Écran scindé.' : 'Un seul onglet à l’écran.' };
     }
   }
+
+  // ───── Musique et vidéos (tous les onglets), onglets, favoris, mémoire ─────
+  const md = await mediaCommand(t, ctx);
+  if (md) return md;
+  const br = await browserCommand(t, ctx);
+  if (br) return br;
 
   // ───── Actions dans la page (mode lecture, Ctrl+F, prix/liens/images, vidéo, notes) ─────
   const pa = await pageCommand(t, raw, ctx);
@@ -702,6 +964,12 @@ function grammar(shortcuts) {
     ...DAY_NAMES.slice(1, 6).map((d) => `quels cours ${d}`),
     'ouvre mes notes', 'ouvre le planning', "ouvre l'emploi du temps", 'mode clair', 'mode sombre', 'lis la page', 'lis la sélection',
     'arrête', 'merci', 'bonjour', 'raconte-moi une blague', 'quelle est la météo', "qu'est-ce que tu sais faire",
+    'mets pause', 'mets la musique en pause', 'mets YouTube en pause', 'reprends', 'relance la musique', 'relance la vidéo', 'chanson suivante', 'chanson précédente',
+    "qu'est-ce qui joue", 'coupe le son de YouTube', 'remets le son de YouTube', 'montre-moi la vidéo', 'aide musique', 'aide onglets', 'aide page',
+    "combien d'onglets", "rouvre l'onglet fermé", "duplique l'onglet", "épingle l'onglet", 'ferme les autres onglets', "va sur l'onglet",
+    'ajoute aux favoris', 'ouvre mes favoris', "ouvre l'historique", 'ouvre mes téléchargements', 'copie le lien', "fais une capture d'écran",
+    "c'est quoi ce site", 'combien de mémoire', 'libère la mémoire', 'active le mode performance', 'désactive le mode performance',
+    'pile ou face', 'lance un dé', 'combien de jours avant Noël', 'répète', 'tu sais faire quoi',
   ].forEach((p) => phrases.add(p));
   return {
     phrases: [...phrases],

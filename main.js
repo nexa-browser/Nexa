@@ -3364,6 +3364,19 @@ function voiceContext() {
       return out.join(' ');
     },
     pc: (cmd, value) => pcCmd(cmd, value),
+    media: (action, site) => mediaControl(action, site),
+    action: (id) => runAction(id),
+    tabInfo: () => {
+      const t = activeTab();
+      return { count: order.length, asleep: order.filter((id) => !tabs.get(id)?.wc).length, audible: [...tabs.values()].filter((x) => x.audible).length,
+        title: t?.title || '', url: t && !isInternal(t.url || '') ? t.url : '', host: (() => { try { return new URL(t.url).hostname.replace(/^www\./, ''); } catch { return ''; } })(),
+        bookmarked: !!(t?.url && bookmarks.data.some((b) => b.url === t.url)), pinned: !!t?.pinned, closed: closedTabs.length };
+    },
+    goTab: (q) => { const t = findOpenTab(q); if (!t) return null; activateTab(t.id); return { title: t.title || '', name: mediaName(t) }; },
+    pin: () => { const t = activeTab(); if (!t) return null; togglePin(t); return { pinned: !!t.pinned }; },
+    memory: async () => ({ usedMB: await refreshMemory(true), perf: perfOn() }),
+    perf: (on) => setPerf(on),
+    copy: (txt) => { clipboard.writeText(String(txt || '')); },
     openApp: (name, opts) => openInstalledApp(name, opts),
     vpn: (mode) => { if (!vpn) return null; if (mode === 'status') return vpn.state(); if (mode === 'proton' && !vpn.protonList().length) return { needFile: true }; setVpn(mode === 'on' ? (settings.data.vpn?.lastMode || 'warp') : mode); return vpn.state(); },
     findSite: (q) => findSite(q),
@@ -3385,6 +3398,106 @@ function voiceContext() {
       return cut.slice(0, Math.max(cut.lastIndexOf('. ') + 1, 600));
     },
   };
+}
+
+// ───── « Hey Nexa » : musique et vidéos dans n'importe quel onglet (même en arrière-plan) ─────
+// Sonde de la page (monde isolé) : médias présents, en lecture, titre de la musique (mediaSession)
+const MEDIA_PROBE = `(() => { const ms = [...document.querySelectorAll('video,audio')].filter((m) => m.readyState > 0 || m.currentSrc);
+  const md = navigator.mediaSession && navigator.mediaSession.metadata;
+  return { count: ms.length, playing: ms.some((m) => !m.paused && !m.ended && m.currentTime > 0), started: ms.some((m) => m.currentTime > 0.5),
+    title: (md && md.title) || '', artist: (md && md.artist) || '' }; })()`;
+// Boutons « suivant / précédent » des lecteurs connus (sinon : touche multimédia du PC)
+const MEDIA_SKIP = (dir) => `(() => { const sel = ${JSON.stringify({
+  next: ['.ytp-next-button', 'ytmusic-player-bar .next-button', '[data-testid=control-button-skip-forward]', '[data-testid=next_track_button]', '.skipControl__next', 'button[aria-label*="Suivant" i]', 'button[aria-label*="Next" i]'],
+  prev: ['ytmusic-player-bar .previous-button', '[data-testid=control-button-skip-back]', '[data-testid=previous_track_button]', '.skipControl__previous', 'button[aria-label*="Précédent" i]', 'button[aria-label*="Previous" i]'],
+})}[${JSON.stringify(dir)}];
+  for (const q of sel) { const b = [...document.querySelectorAll(q)].find((x) => x.offsetParent !== null && !x.disabled); if (b) { b.click(); return true; } }
+  // YouTube cache son bouton « suivant » hors playlist, mais il mène bien à la vidéo suivante
+  const yt = ${JSON.stringify(dir)} === 'next' && document.querySelector('a.ytp-next-button[href]');
+  if (yt) { const before = location.href, href = yt.href; yt.click(); setTimeout(() => { if (location.href === before && href) location.href = href; }, 1500); return true; }
+  if (${JSON.stringify(dir)} === 'prev') { const v = [...document.querySelectorAll('video,audio')].find((m) => m.currentTime > 0); if (v) { v.currentTime = 0; return true; } }
+  return false; })()`;
+const MEDIA_PLAY = (on) => `(() => { const ms = [...document.querySelectorAll('video,audio')].filter((m) => m.readyState > 0 || m.currentSrc);
+  const v = ms.filter((m) => ${on ? 'm.paused' : '!m.paused'}).sort((a, b) => (b.currentTime > 0) - (a.currentTime > 0) || b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (!v) return false; if (${on}) { const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause(); return true; })()`;
+let mediaPaused = [];   // onglets mis en pause par l'assistant (pour « reprends »)
+const mediaName = (t) => { try { const h = new URL(t.url).hostname.replace(/^(www|m|music|open)\./, ''); return { 'youtube.com': 'YouTube', 'twitch.tv': 'Twitch', 'spotify.com': 'Spotify', 'deezer.com': 'Deezer', 'soundcloud.com': 'SoundCloud', 'netflix.com': 'Netflix' }[h] || h; } catch { return 'la page'; } };
+async function mediaTabs() {
+  const list = [...tabs.values()].filter((t) => t.wc && !t.wc.isDestroyed() && isWeb(t.url));
+  const probe = (t) => Promise.race([t.wc.executeJavaScriptInIsolatedWorld(pageAct.WORLD, [{ code: MEDIA_PROBE }]).catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+  const res = await Promise.all(list.map(probe));
+  return list.map((t, i) => ({ t, ...(res[i] || { count: 0 }), audible: !!t.audible, muted: t.wc.isAudioMuted() })).filter((x) => x.count || x.audible);
+}
+// action : pause | play | next | prev | what | mute | unmute | show — site : mot entendu (« youtube », « la musique »…)
+async function mediaControl(action, site) {
+  const key = String(site || '').toLowerCase().replace(/\s+/g, '');
+  let all = await mediaTabs();
+  const match = (x) => !key || (mediaName(x.t) + ' ' + x.t.url + ' ' + (x.t.title || '')).toLowerCase().replace(/\s+/g, '').includes(key);
+  if (key && !all.some(match)) {
+    // l'onglet dort peut-être : on le cherche aussi parmi les onglets endormis
+    const asleep = [...tabs.values()].find((t) => !t.wc && (String(t.url) + ' ' + (t.title || '')).toLowerCase().replace(/\s+/g, '').includes(key));
+    if (asleep && (action === 'play' || action === 'show')) { activateTab(asleep.id); return { ok: true, woke: true, name: mediaName(asleep) }; }
+    return { ok: false, noSite: true };
+  }
+  all = all.filter(match);
+  if (process.env.NEXA_SMOKE) console.log('MEDIA', action, key || '-', JSON.stringify(all.map((x) => ({ u: x.t.url.slice(0, 40), p: x.playing, a: x.audible, s: x.started, n: x.count }))));
+  const run = (x, code) => x.t.wc.executeJavaScriptInIsolatedWorld(pageAct.WORLD, [{ code }], true).catch(() => false);
+  // ce qui joue : de préférence les onglets qu'on entend, sinon aussi une vidéo muette qui tourne
+  const anyPlaying = all.filter((x) => x.playing), heard = anyPlaying.filter((x) => x.audible || x.t.id === activeId || key);
+  const playing = heard.length ? heard : anyPlaying;
+  const recent = (a) => a.sort((p, q) => (q.t.id === activeId) - (p.t.id === activeId) || (q.t.lastActive || 0) - (p.t.lastActive || 0));
+  // titre lisible à voix haute : sans « (Official Video) », « [4K] », « - YouTube »
+  const clean = (v) => String(v || '').replace(/\s*[([][^)\]]{0,40}[)\]]/g, '').replace(/\s+[-|–]\s+(YouTube|Spotify|Deezer|Twitch|SoundCloud)$/i, '').replace(/^\(\d+\)\s*/, '').trim();
+  const info = (x) => { const ti = clean(x.title), ar = clean(x.artist); return { name: mediaName(x.t), title: ti ? (ar && !/ [-–] /.test(ti) && !ti.toLowerCase().includes(ar.toLowerCase()) ? `${ti}, de ${ar}` : ti) : clean(x.t.title) }; };
+  switch (action) {
+    case 'pause': {
+      if (!playing.length) return { ok: false, none: !all.length, nothingPlaying: true };
+      const done = [];
+      for (const x of playing) if (await run(x, MEDIA_PLAY(false))) done.push(x);
+      if (done.length) mediaPaused = done.map((x) => x.t.id);
+      return { ok: !!done.length, count: done.length, ...(done[0] ? info(done[0]) : {}) };
+    }
+    case 'play': {
+      let cand = !key ? all.filter((x) => mediaPaused.includes(x.t.id) && !x.playing) : [];
+      if (!cand.length) cand = recent(all.filter((x) => !x.playing && (x.started || key || x.t.id === activeId))).slice(0, 1);
+      if (!cand.length) return { ok: false, none: !all.length, already: all.some((x) => x.playing) };
+      const done = [];
+      for (const x of cand) if (await run(x, MEDIA_PLAY(true))) done.push(x);
+      mediaPaused = mediaPaused.filter((id) => !done.some((x) => x.t.id === id));
+      return { ok: !!done.length, count: done.length, ...(done[0] ? info(done[0]) : {}) };
+    }
+    case 'next': case 'prev': {
+      const x = recent(playing.length ? playing : all.filter((y) => y.started))[0];
+      if (!x) return { ok: false, none: true };
+      return { ok: !!(await run(x, MEDIA_SKIP(action))), ...info(x) };
+    }
+    case 'what': {
+      const x = recent(playing.length ? playing : [])[0];
+      return x ? { ok: true, ...info(x), muted: x.muted } : { ok: false, none: true };
+    }
+    case 'mute': case 'unmute': {
+      const pool = action === 'mute' ? (playing.length ? playing : all.filter((x) => x.audible)) : all.filter((x) => x.muted);
+      if (!pool.length) return { ok: false, none: true };
+      for (const x of pool) x.t.wc.setAudioMuted(action === 'mute');
+      pushState(); sfx(action === 'mute' ? 'off' : 'on');
+      return { ok: true, count: pool.length, ...info(pool[0]) };
+    }
+    case 'show': {
+      const x = recent(playing.length ? playing : all.filter((y) => y.started || key))[0];
+      if (!x) return { ok: false, none: true };
+      activateTab(x.t.id);
+      return { ok: true, ...info(x) };
+    }
+  }
+  return { ok: false };
+}
+// « va sur l'onglet GitHub » : onglet ouvert dont le titre ou l'adresse contient le mot
+function findOpenTab(q) {
+  const k = String(q || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '');
+  if (k.length < 2) return null;
+  const hay = (t) => (String(t.title || '') + ' ' + String(t.url || '')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '');
+  const list = order.map((id) => tabs.get(id)).filter((t) => t && !isInternal(t.url || ''));
+  return list.find((t) => { try { return new URL(t.url).hostname.replace(/\s+/g, '').includes(k); } catch { return false; } }) || list.find((t) => hay(t).includes(k)) || null;
 }
 
 let lastLink = null;
@@ -4023,6 +4136,8 @@ function showVpnMenu(pos) {
 // ───── Contrôle du PC (system.ps1, lancé à la demande) ─────
 let pcProc = null, pcQueue = [], pcBuf = '', pcIdle = null;
 function pcCmd(cmd, value) {
+  // tests : rien de réel sur le PC (touches multimédia, son, luminosité, veille…), sauf lectures et NEXA_SMOKE_PC
+  if (process.env.NEXA_SMOKE && !process.env.NEXA_SMOKE_PC && !/(-get$|^battery)/.test(cmd)) { console.log('PC simulé', cmd, JSON.stringify(value ?? null)); return Promise.resolve({ ok: true, value: 50, simulated: true }); }
   if (!plat.WIN) return plat.sys(cmd, value).then((r) => { if (process.env.NEXA_SMOKE) console.log('PC', cmd, JSON.stringify(r)); return r; });
   return new Promise((resolve) => {
     if (!pcProc) {
